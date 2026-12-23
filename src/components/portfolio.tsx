@@ -1,51 +1,189 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { motion, AnimatePresence, MotionConfig, type Variants } from "motion/react";
-import { profile, education, experience, skills, projects } from "@/data";
-import type { ContributionsData } from "@/lib/github";
-import { SkillIcon } from "./skill-icons";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
+import { profile, education, experience, projects } from "@/data";
 
-const WEEKS = 53;
-const EASE: [number, number, number, number] = [0.4, 0, 0.2, 1];
-const COLLAPSE_TRANSITION = { duration: 0.3, ease: EASE };
+const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
-// Expand ("open"): the line wipes away right-to-left, the horizontal entries
-// lift up and fade, and the detail rows/bullets slide up into place.
-// Collapse ("closed"): bullets fade out progressively first, then the rows,
-// while the height eases and the horizontal entries drop back into place.
-const timelineBlockVariants: Variants = {
-  closed: { height: "auto", opacity: 1, transition: COLLAPSE_TRANSITION },
-  open: { height: 0, opacity: 0, transition: { duration: 0.25, ease: EASE } },
-};
-const listBlockVariants: Variants = {
-  closed: { height: 0, opacity: 0, transition: { duration: 0.25, ease: EASE } },
-  open: { height: "auto", opacity: 1, transition: COLLAPSE_TRANSITION },
-};
-const lineVariants: Variants = {
-  closed: { scaleX: 1, transition: { duration: 0.3, ease: EASE, delay: 0.05 } },
-  open: { scaleX: 0, transition: { duration: 0.25, ease: EASE } },
-};
-const dotVariants: Variants = {
-  closed: { opacity: 1, transition: { duration: 0.2, ease: EASE, delay: 0.08 } },
-  open: { opacity: 0, transition: { duration: 0.12, ease: EASE } },
-};
-const entryVariants: Variants = {
-  closed: (i: number) => ({ opacity: 1, y: 0, transition: { duration: 0.25, ease: EASE, delay: 0.08 + i * 0.02 } }),
-  open: () => ({ opacity: 0, y: -8, transition: { duration: 0.18, ease: EASE } }),
-};
-const rowVariants: Variants = {
-  closed: (i: number) => ({ opacity: 0, y: 8, transition: { duration: 0.15, ease: EASE, delay: 0.06 + i * 0.03 } }),
-  open: (i: number) => ({ opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE, delay: 0.05 + i * 0.05 } }),
-};
-const bulletsVariants: Variants = {
-  closed: (i: number) => ({ opacity: 0, y: 12, transition: { duration: 0.12, ease: EASE, delay: i * 0.03 } }),
-  open: (i: number) => ({ opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE, delay: 0.12 + i * 0.05 } }),
-};
+type Job = { company: string; role: string; date: string; year: string; current?: boolean; bullets: string[] };
 
-// Single reveal animation shared by experience (mobile + desktop) and skills
-function Collapse({ open, id, children }: { open: boolean; id?: string; children: ReactNode }) {
+const jobs: Job[] = [
+  {
+    company: "House of 434",
+    role: "Software Engineer",
+    date: "Sep 2026 – Present",
+    year: "2026",
+    current: true,
+    bullets: [
+      "Building an intelligent technology platform with the team, focusing on data pipelines, automation workflows, and AI evaluations.",
+    ],
+  },
+  ...experience.map((job) => ({
+    company: job.company,
+    role: job.shortRole,
+    date: job.period,
+    year: job.period.match(/20\d{2}/)?.[0] ?? "",
+    bullets: job.bullets,
+  })),
+];
+
+const yearGroups = jobs.reduce<{ year: string; jobs: Job[] }[]>((acc, job) => {
+  const group = acc.find((g) => g.year === job.year);
+  if (group) group.jobs.push(job);
+  else acc.push({ year: job.year, jobs: [job] });
+  return acc;
+}, []);
+
+const SECTIONS = [
+  { id: "about", label: "About" },
+  { id: "experience", label: "Work" },
+  { id: "projects", label: "Building" },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+/* ---------- icons (SVG only) ---------- */
+
+function FolderClosedIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+    </svg>
+  );
+}
+
+function FolderOpenIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+    </svg>
+  );
+}
+
+function ArrowUpRight({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d="M7 17L17 7M9 7h8v8" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
+  );
+}
+
+function ProjectGlyph({ type }: { type: string }) {
+  const common = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true } as const;
+  if (type === "paykit") return (<svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" strokeLinecap="round" /></svg>);
+  if (type === "superzed") return (<svg {...common}><path d="M6 5h12l-9 9h9" strokeLinecap="round" strokeLinejoin="round" /><path d="M5 19h14" strokeLinecap="round" opacity="0.5" /></svg>);
+  if (type === "hitch") return (<svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" strokeLinecap="round" strokeLinejoin="round" /></svg>);
+  return (<svg {...common}><path d="M12 3l7 4v5c0 4-2.8 7-7 8-4.2-1-7-4-7-8V7l7-4z" strokeLinejoin="round" /><path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>);
+}
+
+/* Subtle synthesized UI sounds (no audio assets): a soft pop on section
+   switch, a quiet tick on hover — mirroring the reference's toggle/entry
+   sounds. Created lazily on first user gesture; distinct from each other. */
+let audioCtx: AudioContext | null = null;
+
+function ensureAudio(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (!audioCtx) {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === "suspended") void audioCtx.resume();
+  return audioCtx;
+}
+
+/* Entry hover dot — recreated from measured reference parameters:
+   sine 664→415Hz exp. over 18ms, gain 0.024 (1ms attack, τ=2.4ms decay),
+   oscillator stops at 67ms. Enter only, entries only. */
+function playHoverDot() {
+  if (typeof window !== "undefined" && !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(664, t);
+  osc.frequency.exponentialRampToValueAtTime(415, t + 0.018);
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.024, t + 0.001);
+  gain.gain.setTargetAtTime(0, t + 0.001, 0.0024);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + 0.067);
+}
+
+/* Click — recreated from measured reference parameters: lowpass-2940Hz
+   noise snap (gain 0.16, τ=1.1ms) layered with sine 697→436Hz
+   (gain 0.03, τ=2.8ms, ~70ms). */
+function playRefClick(vol = 1) {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  // Noise snap
+  const len = Math.ceil(ctx.sampleRate * 0.08);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 2940;
+  lp.Q.value = 1;
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(0, t);
+  ng.gain.linearRampToValueAtTime(0.16 * vol, t + 0.001);
+  ng.gain.setTargetAtTime(0, t + 0.001, 0.0011);
+  src.connect(lp).connect(ng).connect(ctx.destination);
+  src.start(t);
+  src.stop(t + 0.09);
+  // Sine blip
+  const osc = ctx.createOscillator();
+  const og = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(697, t);
+  osc.frequency.exponentialRampToValueAtTime(436, t + 0.018);
+  og.gain.setValueAtTime(0, t);
+  og.gain.linearRampToValueAtTime(0.03 * vol, t + 0.001);
+  og.gain.setTargetAtTime(0, t + 0.001, 0.0028);
+  osc.connect(og).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + 0.07);
+}
+
+/* ---------- helpers ---------- */
+
+function renderInlineLinks(text: string, keyPrefix: string) {
+  const parts = text.split(/(\[[^\]]+\]\([^)]+\))/g);
+  return parts.map((part, j) => {
+    const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    if (!m) return <span key={`${keyPrefix}-${j}`}>{part}</span>;
+    return (
+      <a
+        key={`${keyPrefix}-${j}`}
+        href={m[2]}
+        target={m[2].startsWith("http") ? "_blank" : undefined}
+        rel={m[2].startsWith("http") ? "noreferrer" : undefined}
+        className="text-[var(--foreground)] decoration-transparent underline underline-offset-2 transition hover:decoration-[var(--text-faint)]"
+      >
+        {m[1]}
+      </a>
+    );
+  });
+}
+
+function Collapse({ open, id, children }: { open: boolean; id?: string; children: React.ReactNode }) {
   return (
     <AnimatePresence initial={false}>
       {open && (
@@ -54,7 +192,7 @@ function Collapse({ open, id, children }: { open: boolean; id?: string; children
           initial={{ height: 0, opacity: 0 }}
           animate={{ height: "auto", opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
-          transition={COLLAPSE_TRANSITION}
+          transition={{ duration: 0.28, ease: EASE_OUT }}
           className="overflow-hidden"
         >
           {children}
@@ -64,653 +202,329 @@ function Collapse({ open, id, children }: { open: boolean; id?: string; children
   );
 }
 
-function SeeMoreButton({ open, onClick, controls }: { open: boolean; onClick: () => void; controls?: string }) {
+function Bullets({ items, prefix }: { items: string[]; prefix: string }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={open}
-      aria-controls={controls}
-      className="squircle -mr-2.5 flex h-7 shrink-0 items-center gap-1 rounded-[10px] px-2.5 text-[13.5px] font-medium text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition"
-    >
-      {open ? "See less" : "See more"}
-      <motion.span
-        animate={{ rotate: open ? 180 : 0 }}
-        transition={{ duration: 0.2, ease: EASE }}
-        className="ml-0.5 flex"
-        aria-hidden
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m7 15 5 5 5-5" />
-          <path d="m7 9 5-5 5 5" />
-        </svg>
-      </motion.span>
-    </button>
-  );
-}
-
-function IconX({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M18.9 3H21.7L14.6 11.2L23 21H16.9L12.1 14.6L6.7 21H3.9L11.5 12.2L3.4 3H9.7L13.9 8.7L18.9 3ZM17.9 19.1H19.4L8.7 4.7H7.1L17.9 19.1Z" />
-    </svg>
-  );
-}
-function IconGithub({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49v-1.73c-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.7 0 0 .84-.27 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.32 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9v2.82c0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
-    </svg>
-  );
-}
-function IconLinkedin({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="-2 -2 24 24" fill="currentColor" aria-hidden>
-      <g fill="currentColor">
-        <path d="M15 11.13v3.697h-2.143v-3.45c0-.866-.31-1.457-1.086-1.457c-.592 0-.945.398-1.1.784c-.056.138-.071.33-.071.522v3.601H8.456s.029-5.842 0-6.447H10.6v.913l-.014.021h.014v-.02c.285-.44.793-1.066 1.932-1.066c1.41 0 2.468.922 2.468 2.902zM6.213 5.271C5.48 5.271 5 5.753 5 6.385c0 .62.466 1.115 1.185 1.115h.014c.748 0 1.213-.496 1.213-1.115c-.014-.632-.465-1.114-1.199-1.114zm-1.086 9.556h2.144V8.38H5.127v6.447z" />
-        <path d="M4 2a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H4zm0-2h12a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z" />
-      </g>
-    </svg>
-  );
-}
-
-function IconResume({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <path d="M14 2v6h6" />
-      <path d="M9 13h6" />
-      <path d="M9 17h6" />
-    </svg>
-  );
-}
-
-function IconMail({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  );
-}
-
-function IconExternal({ size = 12 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-      <path d="M7 17L17 7M9 7h8v8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function IconSearch({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m21 21-4.3-4.3" />
-    </svg>
-  );
-}
-function IconChevron({ open }: { open: boolean }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden>
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
-
-// Experience icons — matched to company domain
-function IconFinance() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-      <path d="M3 17l6-6 4 4 8-8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M15 7h6v6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function IconCloud() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-      <path d="M7 18a4 4 0 0 1-.9-7.9A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 .5 9H7z" />
-    </svg>
-  );
-}
-function IconData() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-      <ellipse cx="12" cy="5" rx="8" ry="3" />
-      <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
-      <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
-    </svg>
-  );
-}
-function IconAIPlatform() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M8.5 8.5 5 5m10.5 3.5L19 5M12 12v7" />
-      <circle cx="12" cy="12" r="2.5" />
-      <circle cx="5" cy="5" r="2" />
-      <circle cx="19" cy="5" r="2" />
-      <circle cx="12" cy="19" r="2" />
-      <path d="m12 9.5.8-1.2m-.8 6.2.8 1.2m-3.3-4.7h-1.2m6.7 0h1.2" />
-    </svg>
-  );
-}
-function IconMegaphone() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-      <path d="M3 11l14-6v14L3 13v-2z" strokeLinejoin="round" />
-      <path d="M7 13.5V18a1.5 1.5 0 0 0 3 0v-3.2" strokeLinecap="round" />
-      <path d="M17 8.5a4 4 0 0 1 0 7" strokeLinecap="round" />
-    </svg>
-  );
-}
-const experienceIcon = (icon: string) =>
-  icon === "finance" ? <IconFinance /> : icon === "cloud" ? <IconCloud /> : icon === "megaphone" ? <IconMegaphone /> : icon === "search" ? <IconSearch size={18} /> : icon === "ai-platform" ? <IconAIPlatform /> : <IconData />;
-
-const OPEN_TO_WORK = {
-  company: "House of 434",
-  role: "Software Development Engineer",
-  shortRole: "Software Engineer",
-  date: "Sep 2026 — Present · United States",
-  icon: "ai-platform",
-  bullets: [
-    "Building an intelligent technology platform with the team, focusing on data pipelines, automation workflows, and AI evaluations.",
-  ],
-};
-
-// Project icons – minimal geometric
-function ProjectIcon({ type }: { type: string }) {
-  if (type === "paykit") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-        <rect x="4" y="6" width="16" height="12" rx="2" />
-        <path d="M8 10h8M8 14h5" />
-        <circle cx="16" cy="14" r="1.5" fill="currentColor" stroke="none" />
-      </svg>
-    );
-  }
-  if (type === "superzed") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-        <path d="M7 7h10l-8 10h10" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M4 4l2 2M20 4l-2 2M4 20l2-2M20 20l-2-2" opacity="0.6" />
-      </svg>
-    );
-  }
-  if (type === "hitch") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-        <rect x="3" y="4" width="18" height="14" rx="2" />
-        <path d="M7 9l3 3-3 3M12 15h5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (type === "pen") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-        <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" strokeLinejoin="round" />
-        <path d="M14.5 6.5l3 3" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  // opensec / default
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-      <path d="M12 3l7 4v5c0 4-2.8 7-7 8-4.2-1-7-4-7-8V7l7-4z" />
-      <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-const LINK_TOOLTIPS: Record<string, string> = {
-  noir: "100 stars, featured on Hugo",
-  margin: "an AI writing IDE",
-};
-
-function renderInlineLinks(text: string, keyPrefix: string) {
-  const parts = text.split(/(\[[^\]]+\]\([^)]+\))/g);
-  return parts.map((part, j) => {
-    const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
-    if (!m) return <span key={`${keyPrefix}-${j}`}>{part}</span>;
-    const label = m[1];
-    const tip = LINK_TOOLTIPS[label.toLowerCase()];
-    if (!tip) {
-      return (
-        <a key={`${keyPrefix}-${j}`} href={m[2]} target="_blank" rel="noreferrer" className="underline decoration-[var(--foreground-decoration)] hover:decoration-current underline-offset-2 transition">
-          {label}
-        </a>
-      );
-    }
-    return (
-      <span key={`${keyPrefix}-${j}`} className="group/tooltip relative inline-block">
-        <a href={m[2]} target="_blank" rel="noreferrer" className="underline decoration-[var(--foreground-decoration)] hover:decoration-current underline-offset-2 transition">
-          {label}
-        </a>
-        <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 w-max -translate-x-1/2 translate-y-0.5 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-center text-[11px] leading-4 text-[var(--foreground-secondary)] opacity-0 shadow-md transition group-hover/tooltip:translate-y-0 group-hover/tooltip:opacity-100">
-          {tip}
-        </span>
-      </span>
-    );
-  });
-}
-
-function Bullets({ items }: { items: string[] }) {
-  return (
-    <ul className="space-y-1.5 text-[13px] leading-5 text-[var(--foreground-tertiary)]">
+    <ul className="space-y-1.5 pb-3 pt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
       {items.map((b, i) => (
-        <li key={i} className="relative pl-4 before:absolute before:left-0 before:top-[9px] before:size-1 before:rounded-full before:bg-[var(--foreground-quaternary)]">
-          {renderInlineLinks(b, String(i))}
+        <li key={i} className="relative pl-4 before:absolute before:left-0 before:top-[9px] before:size-1 before:rounded-full before:bg-[var(--text-faint)]">
+          {renderInlineLinks(b, `${prefix}-${i}`)}
         </li>
       ))}
     </ul>
   );
 }
 
-type Skill = { name: string; href: string };
+const SOCIALS = [
+  { label: "X", href: profile.links.x, external: true },
+  { label: "LinkedIn", href: profile.links.linkedin, external: true },
+  { label: "Email", href: profile.links.email, external: false },
+  { label: "Resume", href: profile.links.resume, external: true },
+];
 
-function SkillRow({ category, items }: { category: string; items: Skill[] }) {
+function SocialRow({ className = "" }: { className?: string }) {
   return (
-    <div className="grid grid-cols-[clamp(6.4rem,20vw,8rem)_minmax(0,1fr)] gap-2 items-start">
-      <h3 className="text-[13px] leading-5 text-[var(--foreground-tertiary)]">{category}</h3>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1.5 sm:gap-x-4 sm:gap-y-2">
-        {items.map((s) => (
-          <li key={s.name}>
-            <a href={s.href} target="_blank" rel="noreferrer" className="group flex items-center gap-1.5 text-[13px] leading-5 text-[var(--foreground-secondary)] hover:text-[var(--foreground)] transition">
-              <span className="flex size-4 shrink-0 items-center justify-center opacity-60 group-hover:opacity-100 transition" aria-hidden>
-                <SkillIcon name={s.name} />
-              </span>
-              <span className="underline decoration-transparent group-hover:decoration-[var(--foreground-decoration)] group-hover:underline underline-offset-2">{s.name}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <nav aria-label="Social links" className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${className}`}>
+      {SOCIALS.map((s) => (
+        <a
+          key={s.label}
+          href={s.href}
+          target={s.external ? "_blank" : undefined}
+          rel={s.external ? "noreferrer" : undefined}
+          className="text-[13px] leading-5 text-[var(--text-faint)] outline-none transition hover:text-[var(--foreground)] focus-visible:text-[var(--foreground)]"
+        >
+          {s.label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
-export default function Portfolio({ contributions }: { contributions: ContributionsData }) {
-  const [expandedExp, setExpandedExp] = useState<number | null>(null);
-  const [timelineExpanded, setTimelineExpanded] = useState(false);
+function ProfileNav({ active, onSelect }: { active: SectionId; onSelect: (id: SectionId) => void }) {
+  return (
+    <nav aria-label="Sections" className="flex flex-row flex-wrap items-center justify-end gap-x-4 sm:gap-x-5">
+      {SECTIONS.map((s) => {
+        const selected = active === s.id;
+        return (
+          <button
+            key={s.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(s.id)}
+            className={`flex h-[23px] items-center text-[13px] leading-[23px] outline-none transition focus-visible:text-[var(--foreground)] ${
+              selected ? "font-medium text-[var(--foreground)]" : "text-[var(--text-faint)] hover:text-[var(--foreground)]"
+            }`}
+          >
+            {s.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
-  const monthByColumn = new Map(contributions.months.map((m) => [m.column, m.label]));
-  const chartLabel = `${contributions.total.toLocaleString("en-US")} contributions in the last year`;
-  const levelClass = (level: number) => {
-    if (level < 0) return "bg-transparent";
-    if (level === 0) return "bg-[var(--foreground)]/10";
-    if (level === 1) return "bg-[var(--foreground)]/25";
-    if (level === 2) return "bg-[var(--foreground)]/45";
-    if (level === 3) return "bg-[var(--foreground)]/60";
-    return "bg-[var(--foreground)]/75";
+export default function Portfolio() {
+  const [active, setActive] = useState<SectionId>("about");
+  const [openJob, setOpenJob] = useState<string | null>(null);
+  const [openYears, setOpenYears] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(yearGroups.map((g) => [g.year, true])),
+  );
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [timeLabel, setTimeLabel] = useState<string | null>(null);
+  const closePhotoRef = useRef<HTMLButtonElement | null>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+
+  // Unlock Web Audio on the first pointer press so hover ticks can play.
+  useEffect(() => {
+    const unlock = () => ensureAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  useEffect(() => {
+    const update = () => {
+      const fmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+      const time = fmt.format(new Date()).replace(/\s/g, "").toLowerCase();
+      setTimeLabel(`${time} in ${profile.location}`);
+    };
+    update();
+    const id = setInterval(update, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!photoOpen) return;
+    lastFocusedRef.current = document.activeElement as HTMLElement | null;
+    closePhotoRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPhotoOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+      lastFocusedRef.current?.focus?.();
+    };
+  }, [photoOpen]);
+
+  const handleSelect = (id: SectionId) => {
+    if (id === active) return;
+    playRefClick();
+    setActive(id);
   };
-  const skillEntries = Object.entries(skills) as [string, Skill[]][];
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="mx-auto flex min-h-svh w-full max-w-[672px] flex-col gap-8 px-5 pt-8 sm:px-8 md:pt-14 pb-0">
-        {/* Hero */}
-        <header aria-label="Hero" className="flex flex-col">
-          <div className="flex flex-row items-center justify-between gap-4">
-            <div>
-              <h1 className="text-[19px] font-medium tracking-tight leading-none">{profile.name}</h1>
-              {profile.role && (
-                <p className="mt-1.5 text-[13px] leading-4 text-[var(--foreground-secondary)]">{profile.role}</p>
-              )}
-            </div>
-            <nav aria-label="Social links" className="shrink-0 -mr-2">
-              <ul className="flex items-center gap-px justify-end">
-                <li>
-                  <a href={profile.links.x} aria-label="X" className="squircle flex size-7 items-center justify-center rounded-[10px] border border-transparent bg-transparent text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition">
-                    <IconX size={14} />
-                  </a>
-                </li>
-                <li>
-                  <a href={profile.links.github} aria-label="GitHub" className="squircle flex size-7 items-center justify-center rounded-[10px] border border-transparent text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition">
-                    <IconGithub size={14} />
-                  </a>
-                </li>
-                <li>
-                  <a href={profile.links.linkedin} aria-label="LinkedIn" className="squircle flex size-7 items-center justify-center rounded-[10px] border border-transparent text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition">
-                    <IconLinkedin size={14} />
-                  </a>
-                </li>
-                <li>
-                  <a href={profile.links.email} aria-label="Email" className="squircle flex size-7 items-center justify-center rounded-[10px] border border-transparent text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition">
-                    <IconMail size={14} />
-                  </a>
-                </li>
-                <li>
-                  <a href={profile.links.resume} target="_blank" rel="noreferrer" aria-label="Resume" className="squircle flex size-7 items-center justify-center rounded-[10px] border border-transparent text-[var(--foreground-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition">
-                    <IconResume size={14} />
-                  </a>
-                </li>
-              </ul>
-            </nav>
-          </div>
-
-          <div className="mt-6 space-y-2.5 text-[15px] leading-[24px] text-[var(--foreground-secondary)]">
-            <p>{renderInlineLinks(profile.bio, "bio")}</p>
-            <p>{renderInlineLinks(profile.bio2, "bio2")}</p>
-            <p>{renderInlineLinks(profile.bio3, "bio3")}</p>
-          </div>
-        </header>
-
-        {/* Performance – live GitHub graph */}
-        <section aria-label="GitHub contributions" className="flex flex-col gap-5">
-          <h2 className="text-sm font-medium tracking-tight">GitHub</h2>
-          <div className="no-scrollbar scroll-fade-x max-w-full overflow-x-auto overflow-y-hidden pb-1">
-            <div className="w-max">
-              {/* month labels */}
-              <div className="mb-1.5 grid h-3 gap-[var(--contribution-gap)] text-[11px] leading-none text-[var(--muted-foreground)]" style={{ gridTemplateColumns: `repeat(${WEEKS}, 0.625rem)` }}>
-                {Array.from({ length: WEEKS }, (_, column) => (
-                  <span key={column}>{monthByColumn.get(column)}</span>
-                ))}
-              </div>
-              <ol aria-label={chartLabel} className="grid grid-flow-col grid-rows-7 gap-[var(--contribution-gap)]" style={{ gridTemplateColumns: `repeat(${WEEKS}, 0.625rem)` }}>
-                {contributions.cells.map((level, i) => (
-                  <li key={i} className={`rounded-cell size-2.5 ${levelClass(level)}`} />
-                ))}
-              </ol>
-            </div>
-          </div>
-          {contributions.total > 0 && (
-            <p className="text-[11px] leading-none text-[var(--muted-foreground)] -mt-1">{chartLabel}</p>
-          )}
-        </section>
-
-        {/* Experience – Mobile accordion */}
-        <section className="flex flex-col gap-5 min-[570px]:hidden" aria-labelledby="experience-heading-mobile">
-          <h2 id="experience-heading-mobile" className="text-sm font-medium tracking-tight">Experience</h2>
-          <ol className="space-y-[22px]">
-            <li key="open-to-work" className="group relative">
-              {/* hover bg */}
-              <button
-                type="button"
-                onClick={() => setExpandedExp(expandedExp === experience.length ? null : experience.length)}
-                className={`absolute -inset-x-3 -inset-y-2 squircle rounded-xl transition ${expandedExp === experience.length ? "bg-[var(--timeline-hover)]" : "group-hover:bg-[var(--timeline-hover)]"}`}
-                aria-expanded={expandedExp === experience.length}
-                aria-controls={`exp-mobile-${experience.length}`}
-              />
-              <div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-[10px]">
-                <span className="squircle rounded-mark flex size-8 items-center justify-center logo-badge bg-transparent text-[var(--foreground-secondary)]">
-                  {experienceIcon(OPEN_TO_WORK.icon)}
-                </span>
-                <div className="min-w-0 flex flex-col">
-                  <h3 className="text-[14px] font-medium leading-none tracking-tight">
-                    {OPEN_TO_WORK.company}
-                  </h3>
-                  <p className="text-[13px] text-[var(--foreground-secondary)] leading-4 mt-1">{OPEN_TO_WORK.role}</p>
-                  <p className="text-[13px] leading-4 text-[var(--muted-foreground)] mt-0.5">{OPEN_TO_WORK.date}</p>
-                </div>
-                <span className="flex items-center self-start pt-0.5 text-[var(--muted-foreground)]">
-                  <IconChevron open={expandedExp === experience.length} />
-                </span>
-              </div>
-              <Collapse open={expandedExp === experience.length}>
-                <div className="pl-[42px] pt-3">
-                  <Bullets items={OPEN_TO_WORK.bullets} />
-                </div>
-              </Collapse>
-            </li>
-            {experience.map((job, idx) => {
-              const isOpen = expandedExp === idx;
-              return (
-                <li key={job.company} className="group relative">
-                  {/* hover bg */}
-                  <button
-                    type="button"
-                    onClick={() => setExpandedExp(isOpen ? null : idx)}
-                    className={`absolute -inset-x-3 -inset-y-2 squircle rounded-xl transition ${isOpen ? "bg-[var(--timeline-hover)]" : "group-hover:bg-[var(--timeline-hover)]"}`}
-                    aria-expanded={isOpen}
-                    aria-controls={`exp-mobile-${idx}`}
-                  />
-                  <div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-[10px]">
-                    <span className="squircle rounded-mark flex size-8 items-center justify-center logo-badge bg-transparent text-[var(--foreground-secondary)]">
-                      {experienceIcon(job.icon)}
-                    </span>
-                    <div className="min-w-0 flex flex-col">
-                      <h3 className="text-[14px] font-medium leading-none tracking-tight">{job.company}</h3>
-                      <p className="text-[13px] text-[var(--foreground-secondary)] leading-4 mt-1">{job.role}</p>
-                      <p className="text-[13px] leading-4 text-[var(--muted-foreground)] mt-0.5">{job.date}</p>
-                    </div>
-                    <span className="flex items-center self-start pt-0.5 text-[var(--muted-foreground)]">
-                      <IconChevron open={isOpen} />
-                    </span>
-                  </div>
-                  <Collapse open={isOpen}>
-                    <div className="pl-[42px] pt-3">
-                      <Bullets items={job.bullets} />
-                    </div>
-                  </Collapse>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-
-        {/* Experience – Desktop timeline */}
-        <section className="hidden min-[570px]:flex flex-col gap-5" aria-labelledby="experience-heading">
-          <div className="flex items-center justify-between">
-            <h2 id="experience-heading" className="text-sm font-medium tracking-tight">
-              Experience
-            </h2>
-            <SeeMoreButton open={timelineExpanded} onClick={() => setTimelineExpanded((v) => !v)} controls="experience-content" />
-          </div>
-
-          <div id="experience-content" className="relative">
-            {/* Horizontal timeline — collapsed state */}
-            <motion.div
-              initial={false}
-              variants={timelineBlockVariants}
-              animate={timelineExpanded ? "open" : "closed"}
-              className="overflow-hidden"
-              aria-hidden={timelineExpanded || undefined}
-            >
-              <div className="relative">
-                <motion.div
-                  aria-hidden
-                  className="absolute left-[7px] right-0 top-[11.5px] h-px bg-[var(--timeline-line)]"
-                  style={{ transformOrigin: "left center" }}
-                  variants={lineVariants}
-                />
-                <motion.div
-                  aria-hidden
-                  className="absolute left-[7px] top-[11.5px] h-px bg-gradient-to-r from-[var(--foreground)]/40 to-transparent"
-                  style={{
-                    transformOrigin: "left center",
-                    width: `calc((100% - ${experience.length * 0.5}rem) / ${experience.length + 1} + 5px)`,
-                  }}
-                  variants={lineVariants}
-                />
-                <ol className="grid gap-2" style={{ gridTemplateColumns: `1.4fr repeat(${experience.length}, minmax(0, 1fr))` }}>
-                  <li key="open-to-work" className="relative min-w-0 pt-7">
-                    <motion.span
-                      className="absolute left-1 top-2 flex size-2 items-center justify-center"
-                      variants={dotVariants}
-                      aria-hidden
-                    >
-                      <span className="timeline-status-halo pointer-events-none absolute -inset-1.5 rounded-full" />
-                      <span className="relative size-2 rounded-full bg-[var(--foreground)]" />
-                    </motion.span>
-                    <motion.div className="flex min-w-0 items-start gap-[10px]" variants={entryVariants} custom={0}>
-                      <span className="squircle mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-mark logo-badge bg-transparent text-[var(--foreground-secondary)] [&_svg]:size-3.5">
-                        {experienceIcon(OPEN_TO_WORK.icon)}
-                      </span>
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm leading-5 text-[var(--foreground)]">
-                          {OPEN_TO_WORK.shortRole}
-                        </span>
-                        <span className="truncate text-[13px] leading-5 text-[var(--muted-foreground)]">
-                          {OPEN_TO_WORK.company}
-                        </span>
-                      </span>
-                    </motion.div>
-                  </li>
-                  {experience.map((job, i) => (
-                    <li key={job.company} className="relative min-w-0 pt-7">
-                      <motion.span
-                        className="absolute left-1 top-2 flex size-2 items-center justify-center"
-                        variants={dotVariants}
-                        aria-hidden
-                      >
-                        <span className="relative size-2 rounded-full bg-[var(--timeline-dot)]" />
-                      </motion.span>
-                      <motion.div className="flex min-w-0 items-start gap-[10px]" variants={entryVariants} custom={i + 1}>
-                        <span className="squircle mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-mark logo-badge bg-transparent text-[var(--foreground-secondary)] [&_svg]:size-3.5">
-                          {experienceIcon(job.icon)}
-                        </span>
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-sm leading-5 text-[var(--foreground-secondary)]">
-                            {job.shortRole}
-                          </span>
-                          <span className="truncate text-[13px] leading-5 text-[var(--muted-foreground)]">
-                            {job.company}
-                          </span>
-                        </span>
-                      </motion.div>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </motion.div>
-
-            {/* Vertical detail list — expanded state */}
-            <motion.div
-              initial={false}
-              variants={listBlockVariants}
-              animate={timelineExpanded ? "open" : "closed"}
-              className="overflow-hidden"
-              aria-hidden={!timelineExpanded || undefined}
-            >
-              <ol className="space-y-[22px]">
-                <li key="open-to-work" className="relative min-w-0">
-                  <motion.div
-                    className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-[10px] gap-y-2"
-                    variants={rowVariants}
-                    custom={0}
-                  >
-                    <span className="squircle flex size-8 shrink-0 items-center justify-center self-start rounded-mark logo-badge bg-transparent text-[var(--foreground-secondary)] [&_svg]:size-[18px]">
-                      {experienceIcon(OPEN_TO_WORK.icon)}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-[14px] font-medium leading-none tracking-tight text-[var(--foreground)]">
-                        {OPEN_TO_WORK.company}
-                      </h3>
-                      <p className="mt-1 text-[13px] leading-4 text-[var(--foreground-secondary)]">{OPEN_TO_WORK.role}</p>
-                      <p className="mt-0.5 text-[13px] leading-4 text-[var(--muted-foreground)]">{OPEN_TO_WORK.date}</p>
-                    </div>
-                  </motion.div>
-                  <motion.div className="pl-[42px] pt-3" variants={bulletsVariants} custom={0}>
-                    <Bullets items={OPEN_TO_WORK.bullets} />
-                  </motion.div>
-                </li>
-                {experience.map((job, i) => (
-                  <li key={job.company} className="relative min-w-0">
-                    <motion.div
-                      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-[10px] gap-y-2"
-                      variants={rowVariants}
-                      custom={i + 1}
-                    >
-                      <span className="squircle flex size-8 shrink-0 items-center justify-center self-start rounded-mark logo-badge bg-transparent text-[var(--foreground-secondary)] [&_svg]:size-[18px]">
-                        {experienceIcon(job.icon)}
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="text-[14px] font-medium leading-none tracking-tight text-[var(--foreground-secondary)]">{job.company}</h3>
-                        <p className="mt-1 text-[13px] leading-4 text-[var(--foreground-secondary)]">{job.role}</p>
-                        <p className="mt-0.5 text-[13px] leading-4 text-[var(--muted-foreground)]">{job.date}</p>
-                      </div>
-                    </motion.div>
-                    <motion.div className="pl-[42px] pt-3" variants={bulletsVariants} custom={i + 1}>
-                      <Bullets items={job.bullets} />
-                    </motion.div>
-                  </li>
-                ))}
-              </ol>
-            </motion.div>
-          </div>
-        </section>
-
-        {/* Education — hidden when education[] is empty (see src/data.ts) */}
-        {education.length > 0 && (
-        <section aria-labelledby="education-heading" className="flex flex-col gap-5">
-          <h2 id="education-heading" className="text-sm font-medium tracking-tight">Education</h2>
-          <ul className="grid grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {education.map((ed) => (
-              <li key={`${ed.school}-${ed.degree}`} className="flex flex-col py-3 first:pt-0 last:pb-0 sm:px-5 sm:py-0 sm:first:pl-0 sm:last:pr-0">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="text-sm font-medium leading-none tracking-tight">{ed.degree}</h3>
-                  <span className="text-[13px] leading-none text-[var(--muted-foreground)]">{ed.date}</span>
-                </div>
-                <p className="mt-2 text-[13px] leading-4 text-[var(--foreground-secondary)]">{ed.field}</p>
-                <p className="mt-1 text-[13px] leading-4 text-[var(--muted-foreground)]">{ed.school}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-        )}
-
-        {/* Projects */}
-        <section aria-labelledby="projects-heading" className="flex flex-col gap-5">
-          <h2 id="projects-heading" className="text-sm font-medium tracking-tight">Projects</h2>
-          <ul className="space-y-5.5">
-            {projects.map((p) => (
-              <li key={p.name}>
-                <a
-                  href={p.youtube ?? p.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-[10px] gap-y-2 relative min-w-0 before:absolute before:-inset-x-3 before:-inset-y-2 before:squircle before:rounded-xl before:content-[''] hover:before:bg-[var(--timeline-hover)] [&>*]:relative min-[360px]:grid-cols-[auto_minmax(0,1fr)_auto] items-start"
+      <main className="relative min-h-svh">
+        {/* Centered 570px column; nav sits top-right on the name row */}
+        <div className="reveal mx-auto w-full max-w-[570px] px-6 pb-10 pt-10 lg:px-0 lg:pb-[120px] lg:pt-[120px]">
+          <div className="w-full">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+              <h1 className="text-[15px] font-normal leading-[23px] text-[var(--foreground)]">
+                <button
+                  type="button"
+                  onClick={() => setPhotoOpen(true)}
+                  aria-label="Pranam Shetty — view photo"
+                  className="rounded text-left outline-none transition hover:text-[var(--text-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="squircle flex shrink-0 items-center justify-center rounded-mark logo-badge bg-transparent text-[var(--foreground-secondary)] size-8 [&_svg]:size-[18px] self-center"
-                  >
-                    <ProjectIcon type={p.icon} />
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-medium leading-none tracking-tight group-hover:underline decoration-[var(--foreground-decoration)] underline-offset-2">{p.name}</h3>
-                    <p className="text-[13px] leading-4 text-[var(--foreground-secondary)] mt-1.5">{p.description}</p>
-                  </div>
-                  {p.youtube ? (
-                    <span className="col-start-2 flex items-center gap-1 whitespace-nowrap text-[13px] leading-none text-[var(--muted-foreground)] min-[360px]:col-start-3 min-[360px]:row-start-1 min-[360px]:self-center">
-                      <IconExternal size={12} />
-                    </span>
-                  ) : (
-                    <span className="col-start-2 flex items-center gap-1 whitespace-nowrap text-[13px] leading-none text-[var(--muted-foreground)] min-[360px]:col-start-3 min-[360px]:row-start-1 min-[360px]:self-center">
-                      <IconExternal size={12} />
-                    </span>
-                  )}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  Pranam Shetty
+                </button>
+              </h1>
+              <ProfileNav active={active} onSelect={handleSelect} />
+            </div>
 
-        {/* Skills */}
-        <section aria-labelledby="skills-heading" className="flex flex-col gap-5">
-          <h2 id="skills-heading" className="text-sm font-medium tracking-tight">Skills</h2>
-          <div id="skills-details" className="space-y-4">
-            {skillEntries.map(([category, items]) => (
-              <SkillRow key={category} category={category} items={items} />
-            ))}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={active}
+                initial={{ opacity: 0, filter: "blur(8px)", y: 10 }}
+                animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
+                exit={{ opacity: 0, filter: "blur(6px)", y: -8, transition: { duration: 0.15, ease: EASE_OUT } }}
+                transition={{ duration: 0.35, ease: EASE_OUT }}
+                className="mt-6 min-h-[420px]"
+              >
+                {active === "about" && (
+                  <section aria-label="About">
+                    <div className="space-y-[23px] text-[14px] leading-[23px] text-[var(--text-secondary)]">
+                      <p>Hey there — thanks for stopping by. I&apos;m Pranam, an AI software engineer based in New York.</p>
+                      <p>
+                        I&apos;ve spent the last few years building AI and ML systems across fintech, open source, and independent projects — from an
+                        end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin,{" "}
+                        {renderInlineLinks("featured live on [CNBC](https://drive.google.com/file/d/1mgHM0do_BvjVAWK2H_XLJJLTOmNzYFbU/view)", "cnbc")},
+                        to local-first tools that run entirely on your own machine.
+                      </p>
+                      <p>
+                        These days I&apos;m building HireMeOrElse, a computer-use agent that automates the job search and application process — and
+                        tinkering with projects like {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
+                        {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique along the way.
+                      </p>
+                      <p>
+                        Feel free to say hello if you&apos;d like to chat or work together — you can reach me on{" "}
+                        {renderInlineLinks(`[X](${profile.links.x})`, "x")} or{" "}
+                        {renderInlineLinks(`[LinkedIn](${profile.links.linkedin})`, "li")}, or see my code on{" "}
+                        {renderInlineLinks(`[GitHub](${profile.links.github})`, "gh")}.
+                      </p>
+                    </div>
+                  </section>
+                )}
+
+                {active === "experience" && (
+                  <section aria-labelledby="experience-heading">
+                    <h2 id="experience-heading" className="sr-only">
+                      Work
+                    </h2>
+                    <div className="relative mt-1">
+                      <span className="absolute bottom-3 left-[7px] top-3 w-px bg-[var(--line)]" aria-hidden />
+                      {yearGroups.map((group) => {
+                        const groupOpen = openYears[group.year] ?? true;
+                        return (
+                          <div key={group.year}>
+                            <button
+                              type="button"
+                              aria-expanded={groupOpen}
+                              aria-controls={`year-${group.year}`}
+                              onClick={() => {
+                                playRefClick(0.75);
+                                setOpenYears((s) => ({ ...s, [group.year]: !groupOpen }));
+                              }}
+                              className="relative z-10 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                            >
+                              <span className="flex w-4 shrink-0 items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]" aria-hidden>
+                                {groupOpen ? <FolderOpenIcon /> : <FolderClosedIcon />}
+                              </span>
+                              <span className="text-[14px] leading-[23px] text-[var(--foreground)]">{group.year}</span>
+                            </button>
+                            <Collapse open={groupOpen} id={`year-${group.year}`}>
+                              <ul className="relative ml-[7px] space-y-0.5 border-l border-[var(--line)] pb-2 pl-5">
+                                {group.jobs.map((job) => {
+                                  const open = openJob === job.company;
+                                  return (
+                                    <li key={job.company} className="relative">
+                                      <span className="absolute -left-5 top-1/2 h-px w-3 bg-[var(--line)]" aria-hidden />
+                                      <button
+                                        type="button"
+                                        aria-expanded={open}
+                                        aria-controls={`job-${job.company}`}
+                                        onClick={() => {
+                                          playRefClick(0.75);
+                                          setOpenJob(open ? null : job.company);
+                                        }}
+                                        onMouseEnter={playHoverDot}
+                                        className="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                                      >
+                                        <span className="shrink-0 text-[14px] text-[var(--foreground)]">{job.company}</span>
+                                        <span className="hidden min-w-0 truncate text-[14px] text-[var(--text-faint)] sm:inline">{job.role}</span>
+                                        {job.current && (
+                                          <span className="shrink-0 rounded-full bg-[var(--pill)] px-1.5 py-px text-[11px] leading-4 text-[var(--pill-foreground)]">
+                                            Current
+                                          </span>
+                                        )}
+                                        <span className="ml-auto shrink-0 text-[14px] text-[var(--text-faint)]">
+                                          {job.date.replace(/\s*20\d{2}/g, "").replace(/\s*–\s*Present/g, "").replace(/\s{2,}/g, " ").trim()}
+                                        </span>
+                                      </button>
+                                      <Collapse open={open} id={`job-${job.company}`}>
+                                        <div className="pl-2 pr-2">
+                                          <Bullets items={job.bullets} prefix={job.company} />
+                                        </div>
+                                      </Collapse>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </Collapse>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {education.length > 0 && (
+                      <div className="mt-8">
+                        <h3 className="text-[14px] font-normal leading-[23px] text-[var(--text-secondary)]">Education</h3>
+                        <ul className="mt-1 space-y-2">
+                          {education.map((ed) => (
+                            <li key={`${ed.school}-${ed.degree}`} className="flex items-baseline justify-between gap-3">
+                              <span className="text-[14px] text-[var(--foreground)]">
+                                {ed.degree} <span className="text-[var(--text-faint)]">{ed.field} · {ed.school}</span>
+                              </span>
+                              <span className="shrink-0 text-[14px] text-[var(--text-faint)]">{ed.date}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {active === "projects" && (
+                  <section aria-labelledby="projects-heading">
+                    <h2 id="projects-heading" className="sr-only">
+                      Building
+                    </h2>
+                    <ul className="mt-1 space-y-1">
+                      {projects.map((p) => (
+                        <li key={p.name}>
+                          <a
+                            href={p.href}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={() => playRefClick()}
+                            onMouseEnter={playHoverDot}
+                            className="group flex w-full items-center gap-3 rounded-md px-2 py-2 outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                          >
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--card)] text-[var(--text-secondary)] transition group-hover:text-[var(--foreground)] [&_svg]:size-5" aria-hidden>
+                              <ProjectGlyph type={p.icon} />
+                            </span>
+                            <span className="min-w-0">
+                              <span className="text-[14px] leading-[23px] text-[var(--foreground)]">{p.name}</span>
+                              <span className="mt-0.5 block text-[13px] leading-5 text-[var(--text-faint)]">{p.description}</span>
+                            </span>
+                            <span className="ml-auto shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--foreground)]" aria-hidden>
+                              <ArrowUpRight />
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Time (left) + socials (right), mirroring the name/nav header row */}
+            <div className="mt-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="text-[13px] leading-5 text-[var(--text-faint)]">{timeLabel ?? profile.location}</p>
+              <SocialRow />
+            </div>
           </div>
-        </section>
+        </div>
 
-        {/* Sign-off */}
-        <footer className="mt-auto flex flex-col items-center gap-6">
-          <Image
-            src="/footer-dark.png"
-            alt="Pranam Shetty"
-            width={1200}
-            height={278}
-            className="hidden h-auto w-full opacity-20 dark:block"
-          />
-          <Image
-            src="/footer-light.png"
-            alt="Pranam Shetty"
-            width={1200}
-            height={278}
-            className="h-auto w-full opacity-20 dark:hidden"
-          />
-        </footer>
+        {/* ---- Photo overlay ---- */}
+        <AnimatePresence>
+          {photoOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+              onClick={() => setPhotoOpen(false)}
+            >
+              <button
+                ref={closePhotoRef}
+                type="button"
+                aria-label="Close photo"
+                onClick={() => setPhotoOpen(false)}
+                className="absolute right-5 top-5 flex size-9 items-center justify-center rounded-full bg-white/10 text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
+              >
+                <CloseIcon />
+              </button>
+              <div role="dialog" aria-modal="true" aria-label="Photo of Pranam Shetty" onClick={(e) => e.stopPropagation()}>
+                <Image src="/footer-dark.png" alt="Pranam Shetty" width={1200} height={278} className="hidden h-auto w-[min(90vw,640px)] dark:block" priority />
+                <Image src="/footer-light.png" alt="Pranam Shetty" width={1200} height={278} className="h-auto w-[min(90vw,640px)] dark:hidden" priority />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
     </MotionConfig>
   );

@@ -25,6 +25,19 @@ const shortRoleFor = (role) =>
   })[role] ?? role;
 // Year-only display, e.g. "May 2025 - Aug 2025" -> "2025"
 const yearOf = (period) => (period.match(/20\d{2}/) ? period.match(/20\d{2}/)[0] : period);
+// Month-range display, e.g. "May 2025 - Aug 2025" -> "May – Aug 2025"
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthShort = (m) => MONTHS.find((name) => name.toLowerCase() === m.slice(0, 3).toLowerCase()) ?? m;
+const rangeOf = (period) => {
+  const parts = period.split(/\s*-\s*/).map((p) => p.trim());
+  if (parts.length !== 2) return period;
+  const [a, b] = parts.map((p) => {
+    const m = p.match(/^([A-Za-z]+)\s+(20\d{2})$/);
+    return m ? { mon: monthShort(m[1]), year: m[2] } : null;
+  });
+  if (!a || !b) return period;
+  return a.year === b.year ? `${a.mon} – ${b.mon} ${b.year}` : `${a.mon} ${a.year} – ${b.mon} ${b.year}`;
+};
 
 const expEntries = experience
   .slice(0, 4)
@@ -36,6 +49,7 @@ const expEntries = experience
     company: "${job.company}",
     role: "${job.role}",
     shortRole: "${shortRoleFor(job.role)}",
+    period: "${rangeOf(job.period)}",
     date: "${yearOf(job.period)}${job.country ? ` · ${job.country}` : ""}",
     shortDate: "${yearOf(job.period)}",
     icon: "${iconFor(i)}" as const,

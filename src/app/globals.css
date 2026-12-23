@@ -2,122 +2,105 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Reference system (noechague.com, observed): Inter, 14px/23px type,
+   near-black canvas, white primary text, gray secondary/faint text,
+   hairline tree rules, a single 560px reading column. */
 :root {
   color-scheme: light;
   --background: #ffffff;
-  --foreground: #0a0a0a;
-  --foreground-secondary: #52525b;
-  --foreground-tertiary: #71717a;
-  --foreground-quaternary: #a1a1aa;
-  --foreground-decoration: #d4d4d8;
-  --foreground-decoration-hover: #0a0a0a;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --border: #e4e4e7;
-  --card: #ffffff;
-  --accent: #f4f4f5;
-  --primary: #18181b;
-  --primary-foreground: #fafafa;
-  --timeline-line: #e4e4e7;
-  --timeline-dot: #d4d4d8;
-  --timeline-hover: #f4f4f5;
-  --timeline-halo: rgba(10, 10, 10, 0.1);
-  --radius-md: 12px;
+  --foreground: #171717;
+  --text-secondary: #525252;
+  --text-faint: #737373;
+  --line: #e5e5e5;
+  --hover: rgba(0, 0, 0, 0.04);
+  --card: #f5f5f5;
+  --pill: #f0f0f0;
+  --pill-foreground: #525252;
+  --tab-bg: rgba(255, 255, 255, 0.85);
+  --tab-border: #e0e0e0;
+  --tab-active: rgba(0, 0, 0, 0.06);
   --contribution-gap: 2px;
-  --scroll-fade-size: 1.75rem;
-  --page-max: 672px;
-  --logo-border-from: rgba(10, 10, 10, 0.40);
-  --logo-border-to: rgba(10, 10, 10, 0.08);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-border: var(--border);
-  --color-card: var(--card);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --radius-md: var(--radius-md);
 }
 
 :root.dark {
   color-scheme: dark;
-  --background: #09090b;
-  --foreground: #fafafa;
-  --foreground-secondary: #a1a1aa;
-  --foreground-tertiary: #71717a;
-  --foreground-quaternary: #52525b;
-  --foreground-decoration: #3f3f46;
-  --foreground-decoration-hover: #fafafa;
-  --muted: #18181b;
-  --muted-foreground: #a1a1aa;
-  --border: #27272a;
-  --card: #18181b;
-  --accent: #27272a;
-  --primary: #fafafa;
-  --primary-foreground: #09090b;
-  --timeline-line: #27272a;
-  --timeline-dot: #3f3f46;
-  --timeline-hover: #1f1f23;
-  --timeline-halo: rgba(250, 250, 250, 0.15);
-  --logo-border-from: rgba(250, 250, 250, 0.50);
-  --logo-border-to: rgba(250, 250, 250, 0.08);
+  --background: #0f0f0f;
+  --foreground: #ededed;
+  --text-secondary: #b4b4b4;
+  --text-faint: #8f8f8f;
+  --line: #2a2a2a;
+  --hover: rgba(255, 255, 255, 0.05);
+  --card: #1a1a1a;
+  --pill: #262626;
+  --pill-foreground: #a3a3a3;
+  --tab-bg: rgba(23, 23, 23, 0.85);
+  --tab-border: #2e2e2e;
+  --tab-active: rgba(255, 255, 255, 0.1);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 23px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
-/* maxkatz utilities */
-.squircle {
-  border-radius: 12px;
-  corner-shape: squircle;
+button,
+a,
+[role="button"],
+[role="tab"] {
+  touch-action: manipulation;
 }
-.squircle::before,
-.before\:squircle::before {
-  corner-shape: squircle;
+
+::selection {
+  background: var(--foreground);
+  color: var(--background);
 }
+
 .rounded-cell {
   border-radius: 3px;
-  corner-shape: squircle;
 }
-.rounded-mark {
-  border-radius: 10px;
-  corner-shape: squircle;
+
+/* Entrance: content resolves from a soft blur into place, staggered
+   via --reveal-delay. Visible by default if animations are unavailable. */
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
 }
-.timeline-status-halo {
-  background: radial-gradient(circle, var(--timeline-halo) 0%, transparent 70%);
+
+.reveal {
+  animation: reveal-in 0.85s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: var(--reveal-delay, 0ms);
 }
-.logo-badge {
-  position: relative;
-  background-color: transparent;
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .reveal {
+    animation: none;
+  }
 }
-.logo-badge::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  corner-shape: squircle;
-  padding: 1px;
-  background: linear-gradient(
-    135deg,
-    var(--logo-border-from) 0%,
-    var(--logo-border-to) 35%,
-    var(--logo-border-to) 65%,
-    var(--logo-border-from) 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  -webkit-mask-composite: destination-out;
-  mask-composite: exclude;
-  pointer-events: none;
-}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -125,21 +108,20 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
 .scroll-fade-x {
   mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--scroll-fade-size),
-    black calc(100% - var(--scroll-fade-size)),
+    black 1.75rem,
+    black calc(100% - 1.75rem),
     transparent
   );
   -webkit-mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--scroll-fade-size),
-    black calc(100% - var(--scroll-fade-size)),
+    black 1.75rem,
+    black calc(100% - 1.75rem),
     transparent
   );
 }
-
-

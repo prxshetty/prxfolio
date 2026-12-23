@@ -9,7 +9,7 @@ const GITHUB_USERNAME = process.env.NEXT_PUBLIC_GITHUB_USERNAME ?? "prxshetty";
 const MARGIN_URL = "https://prxshetty.github.io/margin/";
 
 export const profile = {
-  name: "Pranam",
+  name: "Pranam Shetty",
   role: "AI Software Engineer",
   location: "Rochester, NY",
   githubUsername: GITHUB_USERNAME,
@@ -33,6 +33,7 @@ export const experience = [
     company: "GoodFin",
     role: "AI Engineer Intern",
     shortRole: "AI Engineer",
+    period: "May – Aug 2025",
     date: "2025 · United States",
     shortDate: "2025",
     icon: "finance" as const,
@@ -46,6 +47,7 @@ export const experience = [
     company: "Marva.ai",
     role: "ML Engineer Intern",
     shortRole: "ML Engineer",
+    period: "Jun – Aug 2023",
     date: "2023 · India",
     shortDate: "2023",
     icon: "cloud" as const,
@@ -60,6 +62,7 @@ export const experience = [
     company: "KSI",
     role: "ML Research Intern",
     shortRole: "ML Researcher",
+    period: "Sep – Nov 2021",
     date: "2021 · India",
     shortDate: "2021",
     icon: "data" as const,
