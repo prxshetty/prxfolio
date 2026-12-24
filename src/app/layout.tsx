@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import StippleArt from "@/components/stipple-art";
 import "./globals.css";
 
 // Observed on the reference: Inter (variable, loaded faces "inter 100 900").
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-svh bg-[var(--background)] text-[var(--foreground)] antialiased">
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+        <StippleArt />
         {children}
       </body>
     </html>

@@ -42,7 +42,6 @@ html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
-  scrollbar-gutter: stable;
 }
 
 body {
@@ -89,7 +88,12 @@ a,
 }
 
 .reveal {
-  animation: reveal-in 0.85s cubic-bezier(0.23, 1, 0.32, 1) both;
+  /* `backwards` (not `both`): during the delay/entry the element holds
+     the from-state, then after finishing it returns to base styles
+     (no lingering filter/transform), so the animated paragraph does
+     not keep a stacking context that would trap hover previews
+     (z-50) beneath later siblings. */
+  animation: reveal-in 0.85s cubic-bezier(0.23, 1, 0.32, 1) backwards;
   animation-delay: var(--reveal-delay, 0ms);
 }
 

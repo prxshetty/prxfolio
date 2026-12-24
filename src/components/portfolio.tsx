@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { profile, education, experience } from "@/data";
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
+// Staggered per-element blur reveal (see .reveal in globals.css).
+const revealDelay = (i: number): CSSProperties =>
+  ({ "--reveal-delay": `${i * 70}ms` }) as CSSProperties;
 
 type Job = { company: string; role: string; date: string; year: string; current?: boolean; bullets: string[] };
 
@@ -669,13 +672,13 @@ export default function Portfolio() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative flex min-h-svh flex-col">
+      <main className="relative z-10 flex min-h-svh flex-col">
         {/* Centered 570px column; nav sits top-right on the name row.
             my-auto centers when content is shorter than the viewport and
             collapses to the padding floor when it scrolls. */}
-        <div className="reveal mx-auto my-auto w-full max-w-[570px] px-6 pb-10 pt-10 lg:px-0 lg:py-16">
+        <div className="mx-auto my-auto w-full max-w-[570px] px-6 pb-10 pt-10 lg:px-0 lg:py-16">
           <div className="w-full">
-            <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="reveal flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2" style={revealDelay(0)}>
               <h1 className="text-[15px] font-normal leading-[23px] text-[var(--foreground)]">
                 <button
                   type="button"
@@ -692,32 +695,30 @@ export default function Portfolio() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={active}
-                initial={{ opacity: 0, filter: "blur(8px)", y: 10 }}
-                animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
+                initial={{ opacity: 1, y: 0 }}
+                animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, filter: "blur(6px)", y: -8, transition: { duration: 0.15, ease: EASE_OUT } }}
-                transition={{ duration: 0.35, ease: EASE_OUT }}
+                transition={{ duration: 0.15, ease: EASE_OUT }}
                 className="mt-6 min-h-[462px] lg:min-h-[420px]"
               >
                 {active === "about" && (
                   <section aria-label="About">
                     <div className="space-y-[23px] text-[14px] leading-[23px] text-[var(--text-secondary)]">
-                      <p>Hey there — thanks for stopping by. I&apos;m Pranam, an AI software engineer based in New York.</p>
-                      <p>
-                        Before House of 434, I built an end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin — featured live on{" "}
-                        <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />{" "}
-                        — and a string of local-first tools that run entirely on your own machine.
-                      </p>
-                      <p>
-                        These days I&apos;m at House of 434, building{" "}
+                      <p className="reveal" style={revealDelay(0)}>
+                        Hey there — thanks for stopping by. I&apos;m Pranam, an AI software engineer based in New York, currently working on{" "}
                         <VideoTrigger label="Relay" src="/videos/relay.mp4" poster="/videos/relay.jpg" ariaLabel="Relay — watch the product demo" />{" "}
-                        — an AI-assisted way to run your whole operation. The demo video was even produced by Relay itself.
+                        at House of 434.
                       </p>
-                      <p>
+                      <p className="reveal" style={revealDelay(1)}>
+                        Before that at GoodFin, I built an end-to-end LLM benchmarking pipeline for financial reasoning — featured live on{" "}
+                        <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />.
+                      </p>
+                      <p className="reveal" style={revealDelay(2)}>
                         Alongside that, I&apos;m building HireMeOrElse, a computer-use agent that automates the job search and application process —
                         and I&apos;ve also built {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
                         {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique.
                       </p>
-                      <p>
+                      <p className="reveal" style={revealDelay(3)}>
                         Feel free to say hello if you&apos;d like to chat or work together — or read it in{" "}
                         <button
                           type="button"
@@ -740,10 +741,10 @@ export default function Portfolio() {
                       Work
                     </h2>
                     <div className="relative mt-1">
-                      {yearGroups.map((group) => {
+                      {yearGroups.map((group, groupIdx) => {
                         const groupOpen = openYears[group.year] ?? true;
                         return (
-                          <div key={group.year} className="relative">
+                          <div key={group.year} className="reveal relative" style={revealDelay(groupIdx)}>
                             {groupOpen && <span className="absolute bottom-[31px] left-[7px] top-[24px] w-px bg-[var(--line)]" aria-hidden />}
                             <button
                               type="button"
@@ -812,7 +813,7 @@ export default function Portfolio() {
                     </div>
 
                     {education.length > 0 && (
-                      <div className="mt-8">
+                      <div className="reveal mt-8" style={revealDelay(yearGroups.length)}>
                         <h3 className="text-[14px] font-normal leading-[23px] text-[var(--text-secondary)]">Education</h3>
                         <ul className="mt-1 space-y-2">
                           {education.map((ed) => (
@@ -835,10 +836,10 @@ export default function Portfolio() {
                       Builds
                     </h2>
                     <div className="relative mt-1">
-                      {buildGroups.map((group) => {
+                      {buildGroups.map((group, groupIdx) => {
                         const groupOpen = buildsOpenYears[group.year] ?? false;
                         return (
-                          <div key={group.year} className="relative">
+                          <div key={group.year} className="reveal relative" style={revealDelay(groupIdx)}>
                             {groupOpen && <span className="absolute bottom-[31px] left-[7px] top-[24px] w-px bg-[var(--line)]" aria-hidden />}
                             <button
                               type="button"
@@ -934,7 +935,7 @@ export default function Portfolio() {
             </AnimatePresence>
 
             {/* Time (left) + socials (right), mirroring the name/nav header row */}
-            <div className="mt-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <div className="reveal mt-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1" style={revealDelay(4)}>
               <p className="text-[13px] leading-5 text-[var(--text-faint)]">{profile.location}</p>
               <SocialRow />
             </div>
