@@ -669,11 +669,13 @@ export default function Portfolio() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative min-h-svh">
-        {/* Centered 570px column; nav sits top-right on the name row */}
-        <div className="reveal mx-auto w-full max-w-[570px] px-6 pb-10 pt-10 lg:px-0 lg:pb-[120px] lg:pt-[120px]">
+      <main className="relative flex min-h-svh flex-col">
+        {/* Centered 570px column; nav sits top-right on the name row.
+            my-auto centers when content is shorter than the viewport and
+            collapses to the padding floor when it scrolls. */}
+        <div className="reveal mx-auto my-auto w-full max-w-[570px] px-6 pb-10 pt-10 lg:px-0 lg:py-16">
           <div className="w-full">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+            <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <h1 className="text-[15px] font-normal leading-[23px] text-[var(--foreground)]">
                 <button
                   type="button"
@@ -694,23 +696,25 @@ export default function Portfolio() {
                 animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
                 exit={{ opacity: 0, filter: "blur(6px)", y: -8, transition: { duration: 0.15, ease: EASE_OUT } }}
                 transition={{ duration: 0.35, ease: EASE_OUT }}
-                className="mt-6 min-h-[420px]"
+                className="mt-6 min-h-[462px] lg:min-h-[420px]"
               >
                 {active === "about" && (
                   <section aria-label="About">
                     <div className="space-y-[23px] text-[14px] leading-[23px] text-[var(--text-secondary)]">
                       <p>Hey there — thanks for stopping by. I&apos;m Pranam, an AI software engineer based in New York.</p>
                       <p>
-                        I&apos;ve spent the last few years building AI and ML systems across fintech, open source, and independent projects — from an
-                        end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin, featured live on{" "}
-                        <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />,{" "}
-                        to local-first tools that run entirely on your own machine.
+                        Before House of 434, I built an end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin — featured live on{" "}
+                        <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />{" "}
+                        — and a string of local-first tools that run entirely on your own machine.
                       </p>
                       <p>
-                        These days I&apos;m at House of 434 building{" "}
-                        <VideoTrigger label="Relay" src="/videos/relay.mp4" poster="/videos/relay.jpg" ariaLabel="Relay — watch the product demo" /> — and building HireMeOrElse, a computer-use agent that automates
-                        the job search and application process. The Relay demo video was even produced by Relay itself. Along the way I&apos;ve also
-                        built {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
+                        These days I&apos;m at House of 434, building{" "}
+                        <VideoTrigger label="Relay" src="/videos/relay.mp4" poster="/videos/relay.jpg" ariaLabel="Relay — watch the product demo" />{" "}
+                        — an AI-assisted way to run your whole operation. The demo video was even produced by Relay itself.
+                      </p>
+                      <p>
+                        Alongside that, I&apos;m building HireMeOrElse, a computer-use agent that automates the job search and application process —
+                        and I&apos;ve also built {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
                         {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique.
                       </p>
                       <p>
