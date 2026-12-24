@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { profile, education, experience, projects } from "@/data";
+import { profile, education, experience } from "@/data";
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
@@ -36,13 +37,50 @@ const yearGroups = jobs.reduce<{ year: string; jobs: Job[] }[]>((acc, job) => {
   return acc;
 }, []);
 
+type Build = { name: string; tagline: string; href: string; year: string; preview?: string };
+
+/* Curated from GitHub (prxshetty) + known project sites, grouped by
+   creation year like Work. Hugo Noir leads 2025; Lumi is 2025. */
+const BUILDS: Build[] = [
+  { name: "Margin", tagline: "A local-first AI writing studio for storytellers.", href: "https://prxshetty.github.io/margin/", year: "2026", preview: "/previews/margin.jpg" },
+  { name: "Nottenz", tagline: "Compare player stats for Valorant.", href: "https://nottenz.vercel.app", year: "2026", preview: "/previews/nottenz.jpg" },
+  { name: "Plume", tagline: "An Android keyboard.", href: "https://github.com/prxshetty/plume", year: "2026", preview: "/previews/plume.jpg" },
+  { name: "Critique", tagline: "The most lightweight assistant for macOS.", href: "https://prxshetty.github.io/Critique/", year: "2026", preview: "/previews/critique.jpg" },
+  { name: "Hugo Noir", tagline: "A clean, minimal multilingual Hugo theme.", href: "https://themes.gohugo.io/themes/hugo-noir/", year: "2025", preview: "/previews/noir.jpg" },
+  { name: "Grok Interviews", tagline: "3.6M+ interview resources, scraped by multi-LLM pipelines.", href: "https://github.com/prxshetty/grokinterviews", year: "2025", preview: "/previews/grok.jpg" },
+  { name: "Lumi", tagline: "Voice-controlled Mac agent, built in 24 hours.", href: "https://devpost.com/software/lumi-personal-ai-assistant", year: "2025", preview: "/previews/lumi.jpg" },
+  { name: "SousChefAI", tagline: "Realtime voice cooking assistant with RAG.", href: "https://github.com/prxshetty/SousChefAI", year: "2025", preview: "/previews/souschef.jpg" },
+  { name: "JobTrail", tagline: "Chrome extension for tracking job-application emails.", href: "https://github.com/prxshetty/JobTrail", year: "2024", preview: "/previews/jobtrail.jpg" },
+  { name: "Resume Chatbot", tagline: "Chat with your resume, powered by an LLM.", href: "https://github.com/prxshetty/resume-chatbot", year: "2024", preview: "/previews/resumechatbot.jpg" },
+];
+
+const buildGroups = BUILDS.reduce<{ year: string; items: Build[] }[]>((acc, item) => {
+  const group = acc.find((g) => g.year === item.year);
+  if (group) group.items.push(item);
+  else acc.push({ year: item.year, items: [item] });
+  return acc;
+}, []);
+
+/* Theme state synced from the <html> class (set pre-hydration by the inline
+   init script in layout.tsx, flipped by toggleTheme below). */
+function subscribeDark(onChange: () => void) {
+  const obs = new MutationObserver(onChange);
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => obs.disconnect();
+}
+function getDarkSnapshot() {
+  return document.documentElement.classList.contains("dark");
+}
+function getServerDarkSnapshot() {
+  return false;
+}
+
 const SECTIONS = [
-  { id: "about", label: "About" },
   { id: "experience", label: "Work" },
-  { id: "projects", label: "Building" },
+  { id: "projects", label: "Builds" },
 ] as const;
 
-type SectionId = (typeof SECTIONS)[number]["id"];
+type SectionId = "about" | (typeof SECTIONS)[number]["id"];
 
 /* ---------- icons (SVG only) ---------- */
 
@@ -62,10 +100,45 @@ function FolderOpenIcon() {
   );
 }
 
-function ArrowUpRight({ size = 13 }: { size?: number }) {
+function PlayIcon() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
-      <path d="M7 17L17 7M9 7h8v8" />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M7 4.5v15l13-7.5z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </svg>
+  );
+}
+
+function VolumeIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+    </svg>
+  );
+}
+
+function VolumeMutedIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none" />
+      <path d="m16 9 6 6m0-6-6 6" />
+    </svg>
+  );
+}
+
+function FullscreenIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M8 3H3v5m18 0V3h-5m5 13v5h-5M3 16v5h5" />
     </svg>
   );
 }
@@ -78,13 +151,7 @@ function CloseIcon() {
   );
 }
 
-function ProjectGlyph({ type }: { type: string }) {
-  const common = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true } as const;
-  if (type === "paykit") return (<svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" strokeLinecap="round" /></svg>);
-  if (type === "superzed") return (<svg {...common}><path d="M6 5h12l-9 9h9" strokeLinecap="round" strokeLinejoin="round" /><path d="M5 19h14" strokeLinecap="round" opacity="0.5" /></svg>);
-  if (type === "hitch") return (<svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" strokeLinecap="round" strokeLinejoin="round" /></svg>);
-  return (<svg {...common}><path d="M12 3l7 4v5c0 4-2.8 7-7 8-4.2-1-7-4-7-8V7l7-4z" strokeLinejoin="round" /><path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>);
-}
+
 
 /* Subtle synthesized UI sounds (no audio assets): a soft pop on section
    switch, a quiet tick on hover — mirroring the reference's toggle/entry
@@ -184,6 +251,10 @@ function renderInlineLinks(text: string, keyPrefix: string) {
 }
 
 function Collapse({ open, id, children }: { open: boolean; id?: string; children: React.ReactNode }) {
+  // Once the height animation settles, let overflow become visible so
+  // absolutely-positioned descendants (hover previews) are not clipped
+  // by this container; re-hide while collapsing.
+  const [settled, setSettled] = useState(open);
   return (
     <AnimatePresence initial={false}>
       {open && (
@@ -193,6 +264,13 @@ function Collapse({ open, id, children }: { open: boolean; id?: string; children
           animate={{ height: "auto", opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
           transition={{ duration: 0.28, ease: EASE_OUT }}
+          onAnimationStart={() => {
+            if (!open) setSettled(false);
+          }}
+          onAnimationComplete={() => {
+            if (open) setSettled(true);
+          }}
+          style={settled && open ? { overflow: "visible" } : undefined}
           className="overflow-hidden"
         >
           {children}
@@ -262,41 +340,79 @@ function ProfileNav({ active, onSelect }: { active: SectionId; onSelect: (id: Se
   );
 }
 
-export default function Portfolio() {
-  const [active, setActive] = useState<SectionId>("about");
-  const [openJob, setOpenJob] = useState<string | null>(null);
-  const [openYears, setOpenYears] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(yearGroups.map((g) => [g.year, true])),
-  );
-  const [photoOpen, setPhotoOpen] = useState(false);
-  const [timeLabel, setTimeLabel] = useState<string | null>(null);
-  const closePhotoRef = useRef<HTMLButtonElement | null>(null);
+/* Inline self-hosted video trigger: hover ~0.9s on fine pointers opens a
+   clean muted looping preview (no player chrome); click/tap opens the
+   modal player with native controls. */
+function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: string; poster: string; ariaLabel: string }) {
+  const [preview, setPreview] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [fromPreview, setFromPreview] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [showControls, setShowControls] = useState(true);
+  const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    };
+  }, []);
+
+  const pokeControls = () => {
+    setShowControls(true);
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    controlsTimerRef.current = setTimeout(() => {
+      if (videoRef.current && !videoRef.current.paused) setShowControls(false);
+    }, 2000);
+  };
+
+  const closeVideo = useCallback(() => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    setModalOpen(false);
+  }, []);
+
+  const openVideo = () => {
+    pokeControls();
+    setFromPreview(preview);
+    pendingSeekRef.current = preview ? (previewVideoRef.current?.currentTime ?? null) : null;
+    setPlaying(true);
+    setMuted(false);
+    setProgress(0);
+    setDuration(0);
+    setPreview(false);
+    setModalOpen(true);
+  };
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) void v.play();
+    else v.pause();
+  };
+  const fmtTime = (s: number) => {
+    if (!Number.isFinite(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${String(sec).padStart(2, "0")}`;
+  };
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeModalRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
 
-  // Unlock Web Audio on the first pointer press so hover ticks can play.
   useEffect(() => {
-    const unlock = () => ensureAudio();
-    window.addEventListener("pointerdown", unlock, { once: true });
-    return () => window.removeEventListener("pointerdown", unlock);
-  }, []);
-
-  useEffect(() => {
-    const update = () => {
-      const fmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-      const time = fmt.format(new Date()).replace(/\s/g, "").toLowerCase();
-      setTimeLabel(`${time} in ${profile.location}`);
-    };
-    update();
-    const id = setInterval(update, 30_000);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (!photoOpen) return;
+    if (!modalOpen) return;
     lastFocusedRef.current = document.activeElement as HTMLElement | null;
-    closePhotoRef.current?.focus();
+    closeModalRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPhotoOpen(false);
+      if (e.key === "Escape") closeVideo();
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -305,7 +421,245 @@ export default function Portfolio() {
       document.body.style.overflow = "";
       lastFocusedRef.current?.focus?.();
     };
-  }, [photoOpen]);
+  }, [modalOpen, closeVideo]);
+
+  const cancelTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  return (
+    <>
+    <span
+      className="relative inline-block"
+      onMouseEnter={() => {
+        if (typeof window !== "undefined" && !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+        cancelTimer();
+        timerRef.current = setTimeout(() => setPreview(true), 120);
+      }}
+      onMouseLeave={() => {
+        cancelTimer();
+        setPreview(false);
+      }}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={modalOpen}
+        aria-label={ariaLabel}
+        onClick={() => {
+          playRefClick(0.75);
+          openVideo();
+        }}
+        className="text-[var(--foreground)] decoration-[var(--text-faint)] underline decoration-dotted underline-offset-2 outline-none transition hover:decoration-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+      >
+        {label}
+      </button>
+
+      <AnimatePresence>
+        {preview && !modalOpen && (
+          <motion.span
+            layoutId={`video-frame-${label}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.15, ease: EASE_OUT } }}
+            transition={{ duration: 0.22, ease: EASE_OUT }}
+            style={{ transformOrigin: "top left" }}
+            onClick={() => {
+              playRefClick(0.75);
+              openVideo();
+            }}
+            className="absolute left-0 top-full z-50 mt-3 block w-[min(82vw,380px)] cursor-pointer origin-top-left overflow-hidden rounded-lg border border-[var(--line)] bg-black shadow-2xl"
+          >
+            <video
+              ref={previewVideoRef}
+              src={src}
+              poster={poster}
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-label={`${label} preview`}
+              className="pointer-events-none block aspect-video h-full w-full object-cover"
+              onLoadedMetadata={(e) => {
+                if (pendingSeekRef.current != null) {
+                  e.currentTarget.currentTime = pendingSeekRef.current;
+                  pendingSeekRef.current = null;
+                }
+              }}
+            />
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+    {typeof document !== "undefined" && createPortal(
+      <AnimatePresence>
+        {modalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: EASE_OUT }}
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4 backdrop-blur-xl sm:p-8"
+            onClick={closeVideo}
+          >
+            <button
+              ref={closeModalRef}
+              type="button"
+              aria-label="Close video"
+              onClick={closeVideo}
+              className="absolute right-5 top-5 flex size-9 items-center justify-center rounded-full bg-white/10 text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
+            >
+              <CloseIcon />
+            </button>
+            <motion.div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${label} video`}
+              layoutId={`video-frame-${label}`}
+              initial={fromPreview ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{
+                opacity: { duration: 0.38, ease: EASE_OUT },
+                scale: { type: "spring", stiffness: 260, damping: 30, mass: 0.9 },
+                layout: { type: "spring", stiffness: 220, damping: 32, mass: 0.9 },
+              }}
+              className="w-[min(92vw,860px)] overflow-hidden rounded-lg bg-black shadow-2xl ring-1 ring-white/10"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                ref={stageRef}
+                onMouseMove={pokeControls}
+                className={`group relative bg-black ${!showControls && playing ? "cursor-none" : ""}`}
+              >
+                <video
+                  ref={videoRef}
+                  src={src}
+                  poster={poster}
+                  autoPlay
+                  playsInline
+                  muted={muted}
+                  aria-label={`${label} video`}
+                  className="block aspect-video w-full cursor-pointer"
+                  onClick={() => {
+                    pokeControls();
+                    togglePlay();
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => {
+                    setPlaying(false);
+                    setShowControls(true);
+                    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+                  }}
+                  onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime)}
+                  onLoadedMetadata={(e) => {
+                    setDuration(e.currentTarget.duration);
+                    if (pendingSeekRef.current != null) {
+                      e.currentTarget.currentTime = pendingSeekRef.current;
+                      pendingSeekRef.current = null;
+                    }
+                  }}
+                />
+                <div
+                  className={`absolute inset-x-0 bottom-0 flex items-center gap-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-3 pt-10 text-white transition-opacity duration-300 ${
+                    !showControls && playing ? "pointer-events-none opacity-0" : "opacity-100"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label={playing ? "Pause" : "Play"}
+                    onClick={togglePlay}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
+                  >
+                    {playing ? <PauseIcon /> : <PlayIcon />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={duration || 0}
+                    step={0.1}
+                    value={progress}
+                    aria-label="Seek"
+                    onChange={(e) => {
+                      const v = videoRef.current;
+                      if (!v) return;
+                      v.currentTime = Number(e.target.value);
+                      setProgress(Number(e.target.value));
+                    }}
+                    className="h-1 min-w-0 flex-1 cursor-pointer accent-white"
+                  />
+                  <span className="shrink-0 text-[12px] tabular-nums text-white/90">
+                    {fmtTime(progress)} / {fmtTime(duration)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={muted ? "Unmute" : "Mute"}
+                    onClick={() => {
+                      const v = videoRef.current;
+                      if (v) v.muted = !muted;
+                      setMuted(!muted);
+                    }}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
+                  >
+                    {muted ? <VolumeMutedIcon /> : <VolumeIcon />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fullscreen"
+                    onClick={() => {
+                      stageRef.current?.requestFullscreen().catch(() => undefined);
+                    }}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
+                  >
+                    <FullscreenIcon />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>,
+      document.body
+    )}
+    </>
+  );
+}
+
+export default function Portfolio() {
+  const [active, setActive] = useState<SectionId>("about");
+  const [openJob, setOpenJob] = useState<string | null>(null);
+  const [openYears, setOpenYears] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(yearGroups.map((g) => [g.year, true])),
+  );
+  const [hoverProject, setHoverProject] = useState<string | null>(null);
+  const [buildsOpenYears, setBuildsOpenYears] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(buildGroups.map((g, i) => [g.year, i === 0])),
+  );
+  const projectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDark = useSyncExternalStore(subscribeDark, getDarkSnapshot, getServerDarkSnapshot);
+
+  const toggleTheme = () => {
+    const next = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("theme", next ? "dark" : "light");
+    } catch {
+      /* storage unavailable — theme still applies for this visit */
+    }
+    playRefClick(0.75);
+  };
+
+  // Unlock Web Audio on the first pointer press so hover ticks can play.
+  useEffect(() => {
+    const unlock = () => ensureAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
 
   const handleSelect = (id: SectionId) => {
     if (id === active) return;
@@ -323,8 +677,8 @@ export default function Portfolio() {
               <h1 className="text-[15px] font-normal leading-[23px] text-[var(--foreground)]">
                 <button
                   type="button"
-                  onClick={() => setPhotoOpen(true)}
-                  aria-label="Pranam Shetty — view photo"
+                  onClick={() => handleSelect("about")}
+                  aria-label="Pranam Shetty — home"
                   className="rounded text-left outline-none transition hover:text-[var(--text-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
                 >
                   Pranam Shetty
@@ -348,20 +702,29 @@ export default function Portfolio() {
                       <p>Hey there — thanks for stopping by. I&apos;m Pranam, an AI software engineer based in New York.</p>
                       <p>
                         I&apos;ve spent the last few years building AI and ML systems across fintech, open source, and independent projects — from an
-                        end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin,{" "}
-                        {renderInlineLinks("featured live on [CNBC](https://drive.google.com/file/d/1mgHM0do_BvjVAWK2H_XLJJLTOmNzYFbU/view)", "cnbc")},
+                        end-to-end LLM benchmarking pipeline for financial reasoning at GoodFin, featured live on{" "}
+                        <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />,{" "}
                         to local-first tools that run entirely on your own machine.
                       </p>
                       <p>
-                        These days I&apos;m building HireMeOrElse, a computer-use agent that automates the job search and application process — and
-                        tinkering with projects like {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
-                        {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique along the way.
+                        These days I&apos;m at House of 434 building{" "}
+                        <VideoTrigger label="Relay" src="/videos/relay.mp4" poster="/videos/relay.jpg" ariaLabel="Relay — watch the product demo" /> — and building HireMeOrElse, a computer-use agent that automates
+                        the job search and application process. The Relay demo video was even produced by Relay itself. Along the way I&apos;ve also
+                        built {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
+                        {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique.
                       </p>
                       <p>
-                        Feel free to say hello if you&apos;d like to chat or work together — you can reach me on{" "}
-                        {renderInlineLinks(`[X](${profile.links.x})`, "x")} or{" "}
-                        {renderInlineLinks(`[LinkedIn](${profile.links.linkedin})`, "li")}, or see my code on{" "}
-                        {renderInlineLinks(`[GitHub](${profile.links.github})`, "gh")}.
+                        Feel free to say hello if you&apos;d like to chat or work together — or read it in{" "}
+                        <button
+                          type="button"
+                          onClick={toggleTheme}
+                          aria-pressed={isDark}
+                          aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+                          className="text-[var(--foreground)] decoration-[var(--text-faint)] underline decoration-dotted underline-offset-2 outline-none transition hover:decoration-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                        >
+                          {isDark ? "light" : "dark"}
+                        </button>
+                        .
                       </p>
                     </div>
                   </section>
@@ -373,11 +736,11 @@ export default function Portfolio() {
                       Work
                     </h2>
                     <div className="relative mt-1">
-                      <span className="absolute bottom-3 left-[7px] top-3 w-px bg-[var(--line)]" aria-hidden />
                       {yearGroups.map((group) => {
                         const groupOpen = openYears[group.year] ?? true;
                         return (
-                          <div key={group.year}>
+                          <div key={group.year} className="relative">
+                            {groupOpen && <span className="absolute bottom-[31px] left-[7px] top-[24px] w-px bg-[var(--line)]" aria-hidden />}
                             <button
                               type="button"
                               aria-expanded={groupOpen}
@@ -388,18 +751,25 @@ export default function Portfolio() {
                               }}
                               className="relative z-10 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
                             >
-                              <span className="flex w-4 shrink-0 items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]" aria-hidden>
+                              <span className="flex w-4 shrink-0 items-center justify-center text-[var(--text-secondary)]" aria-hidden>
                                 {groupOpen ? <FolderOpenIcon /> : <FolderClosedIcon />}
                               </span>
                               <span className="text-[14px] leading-[23px] text-[var(--foreground)]">{group.year}</span>
                             </button>
                             <Collapse open={groupOpen} id={`year-${group.year}`}>
-                              <ul className="relative ml-[7px] space-y-0.5 border-l border-[var(--line)] pb-2 pl-5">
-                                {group.jobs.map((job) => {
+                              <ul className="relative ml-[7px] space-y-0.5 pb-2 pl-5">
+                                {group.jobs.map((job, jobIndex) => {
                                   const open = openJob === job.company;
                                   return (
                                     <li key={job.company} className="relative">
-                                      <span className="absolute -left-5 top-1/2 h-px w-3 bg-[var(--line)]" aria-hidden />
+                                      {jobIndex === group.jobs.length - 1 ? (
+                                        <>
+                                          <span aria-hidden className="absolute -left-5 top-[13px] h-[6px] w-[6px] rounded-bl-[6px] border-b border-l border-[var(--line)]" />
+                                          <span className="absolute -left-[14px] top-[18px] h-px w-[6px] bg-[var(--line)]" aria-hidden />
+                                        </>
+                                      ) : (
+                                        <span className="absolute -left-5 top-[18px] h-px w-3 bg-[var(--line)]" aria-hidden />
+                                      )}
                                       <button
                                         type="button"
                                         aria-expanded={open}
@@ -458,33 +828,102 @@ export default function Portfolio() {
                 {active === "projects" && (
                   <section aria-labelledby="projects-heading">
                     <h2 id="projects-heading" className="sr-only">
-                      Building
+                      Builds
                     </h2>
-                    <ul className="mt-1 space-y-1">
-                      {projects.map((p) => (
-                        <li key={p.name}>
-                          <a
-                            href={p.href}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={() => playRefClick()}
-                            onMouseEnter={playHoverDot}
-                            className="group flex w-full items-center gap-3 rounded-md px-2 py-2 outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
-                          >
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--card)] text-[var(--text-secondary)] transition group-hover:text-[var(--foreground)] [&_svg]:size-5" aria-hidden>
-                              <ProjectGlyph type={p.icon} />
-                            </span>
-                            <span className="min-w-0">
-                              <span className="text-[14px] leading-[23px] text-[var(--foreground)]">{p.name}</span>
-                              <span className="mt-0.5 block text-[13px] leading-5 text-[var(--text-faint)]">{p.description}</span>
-                            </span>
-                            <span className="ml-auto shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--foreground)]" aria-hidden>
-                              <ArrowUpRight />
-                            </span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="relative mt-1">
+                      {buildGroups.map((group) => {
+                        const groupOpen = buildsOpenYears[group.year] ?? false;
+                        return (
+                          <div key={group.year} className="relative">
+                            {groupOpen && <span className="absolute bottom-[31px] left-[7px] top-[24px] w-px bg-[var(--line)]" aria-hidden />}
+                            <button
+                              type="button"
+                              aria-expanded={groupOpen}
+                              aria-controls={`build-year-${group.year}`}
+                              onClick={() => {
+                                playRefClick(0.75);
+                                // Single-open accordion: opening a year closes the others
+                                setBuildsOpenYears(() => {
+                                  const next: Record<string, boolean> = Object.fromEntries(
+                                    buildGroups.map((g) => [g.year, false]),
+                                  );
+                                  if (!groupOpen) next[group.year] = true;
+                                  return next;
+                                });
+                              }}
+                              onMouseEnter={() => playHoverDot()}
+                              className="relative z-10 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                            >
+                              <span className="flex w-4 shrink-0 items-center justify-center text-[var(--text-secondary)]" aria-hidden>
+                                {groupOpen ? <FolderOpenIcon /> : <FolderClosedIcon />}
+                              </span>
+                              <span className="text-[14px] leading-[23px] text-[var(--foreground)]">{group.year}</span>
+                            </button>
+                            <Collapse open={groupOpen} id={`build-year-${group.year}`}>
+                              <ul className="relative ml-[7px] space-y-0.5 pb-2 pl-5">
+                                {group.items.map((item, itemIndex) => (
+                                  <li
+                                    key={item.name}
+                                    className="relative"
+                                    onMouseEnter={() => {
+                                      if (typeof window !== "undefined" && !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+                                      if (projectTimerRef.current) clearTimeout(projectTimerRef.current);
+                                      projectTimerRef.current = setTimeout(() => setHoverProject(item.name), 120);
+                                    }}
+                                    onMouseLeave={() => {
+                                      if (projectTimerRef.current) clearTimeout(projectTimerRef.current);
+                                      setHoverProject(null);
+                                    }}
+                                  >
+                                    {itemIndex === group.items.length - 1 ? (
+                                      <>
+                                        <span aria-hidden className="absolute -left-5 top-[13px] h-[6px] w-[6px] rounded-bl-[6px] border-b border-l border-[var(--line)]" />
+                                        <span className="absolute -left-[14px] top-[18px] h-px w-[6px] bg-[var(--line)]" aria-hidden />
+                                      </>
+                                    ) : (
+                                      <span className="absolute -left-5 top-[18px] h-px w-3 bg-[var(--line)]" aria-hidden />
+                                    )}
+                                    <a
+                                      href={item.href}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={() => playRefClick()}
+                                      onMouseEnter={playHoverDot}
+                                      className="group flex h-9 w-full items-center gap-3 rounded-md px-2 outline-none transition hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--text-faint)]"
+                                    >
+                                      <span className="shrink-0 text-[14px] leading-[23px] text-[var(--foreground)]">{item.name}</span>
+                                      <span className="ml-auto min-w-0 truncate text-right text-[13px] leading-5 text-[var(--text-faint)]">
+                                        {item.tagline}
+                                      </span>
+                                    </a>
+                                    <AnimatePresence>
+                                      {hoverProject === item.name && item.preview && (
+                                        <motion.div
+                                          initial={{ opacity: 0, scale: 0.96, y: 4 }}
+                                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                                          exit={{ opacity: 0, scale: 0.98, y: 2, transition: { duration: 0.15, ease: EASE_OUT } }}
+                                          transition={{ duration: 0.22, ease: EASE_OUT }}
+                                          style={{ transformOrigin: "top right" }}
+                                          className="pointer-events-none absolute right-0 top-full z-50 mt-1 w-[min(82vw,380px)] origin-top-right overflow-hidden rounded-lg border border-[var(--line)] bg-black shadow-2xl"
+                                        >
+                                          <Image
+                                            src={item.preview}
+                                            alt={`${item.name} preview`}
+                                            width={680}
+                                            height={425}
+                                            className="aspect-video w-full object-cover object-top"
+                                          />
+                                        </motion.div>
+                                      )}
+                                    </AnimatePresence>
+                                  </li>
+                                ))}
+                              </ul>
+                            </Collapse>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </section>
                 )}
               </motion.div>
@@ -492,39 +931,12 @@ export default function Portfolio() {
 
             {/* Time (left) + socials (right), mirroring the name/nav header row */}
             <div className="mt-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <p className="text-[13px] leading-5 text-[var(--text-faint)]">{timeLabel ?? profile.location}</p>
+              <p className="text-[13px] leading-5 text-[var(--text-faint)]">{profile.location}</p>
               <SocialRow />
             </div>
           </div>
         </div>
 
-        {/* ---- Photo overlay ---- */}
-        <AnimatePresence>
-          {photoOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: EASE_OUT }}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
-              onClick={() => setPhotoOpen(false)}
-            >
-              <button
-                ref={closePhotoRef}
-                type="button"
-                aria-label="Close photo"
-                onClick={() => setPhotoOpen(false)}
-                className="absolute right-5 top-5 flex size-9 items-center justify-center rounded-full bg-white/10 text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
-              >
-                <CloseIcon />
-              </button>
-              <div role="dialog" aria-modal="true" aria-label="Photo of Pranam Shetty" onClick={(e) => e.stopPropagation()}>
-                <Image src="/footer-dark.png" alt="Pranam Shetty" width={1200} height={278} className="hidden h-auto w-[min(90vw,640px)] dark:block" priority />
-                <Image src="/footer-light.png" alt="Pranam Shetty" width={1200} height={278} className="h-auto w-[min(90vw,640px)] dark:hidden" priority />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </main>
     </MotionConfig>
   );

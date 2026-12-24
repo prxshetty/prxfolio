@@ -30,8 +30,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Follows the device/browser color scheme. No override is stored.
-const themeInit = `(function(){try{if(window.matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.classList.add("dark")}catch(e){}})()`;
+// Stored choice wins; otherwise follows the device/browser color scheme.
+const themeInit = `(function(){try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
