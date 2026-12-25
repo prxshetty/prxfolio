@@ -45,16 +45,15 @@ type Build = { name: string; tagline: string; href: string; year: string; previe
 /* Curated from GitHub (prxshetty) + known project sites, grouped by
    creation year like Work. Hugo Noir leads 2025; Lumi is 2025. */
 const BUILDS: Build[] = [
-  { name: "Margin", tagline: "A local-first AI writing studio for storytellers.", href: "https://prxshetty.github.io/margin/", year: "2026", preview: "/previews/margin.jpg" },
-  { name: "Nottenz", tagline: "Compare player stats for Valorant.", href: "https://nottenz.vercel.app", year: "2026", preview: "/previews/nottenz.jpg" },
-  { name: "Plume", tagline: "An Android keyboard.", href: "https://github.com/prxshetty/plume", year: "2026", preview: "/previews/plume.jpg" },
-  { name: "Critique", tagline: "The most lightweight assistant for macOS.", href: "https://prxshetty.github.io/Critique/", year: "2026", preview: "/previews/critique.jpg" },
-  { name: "Hugo Noir", tagline: "A clean, minimal multilingual Hugo theme.", href: "https://themes.gohugo.io/themes/hugo-noir/", year: "2025", preview: "/previews/noir.jpg" },
-  { name: "Grok Interviews", tagline: "3.6M+ interview resources, scraped by multi-LLM pipelines.", href: "https://github.com/prxshetty/grokinterviews", year: "2025", preview: "/previews/grok.jpg" },
-  { name: "Lumi", tagline: "Voice-controlled Mac agent, built in 24 hours.", href: "https://devpost.com/software/lumi-personal-ai-assistant", year: "2025", preview: "/previews/lumi.jpg" },
-  { name: "SousChefAI", tagline: "Realtime voice cooking assistant with RAG.", href: "https://github.com/prxshetty/SousChefAI", year: "2025", preview: "/previews/souschef.jpg" },
-  { name: "JobTrail", tagline: "Chrome extension for tracking job-application emails.", href: "https://github.com/prxshetty/JobTrail", year: "2024", preview: "/previews/jobtrail.jpg" },
-  { name: "Resume Chatbot", tagline: "Chat with your resume, powered by an LLM.", href: "https://github.com/prxshetty/resume-chatbot", year: "2024", preview: "/previews/resumechatbot.jpg" },
+  { name: "Margin", tagline: "AI writing studio", href: "https://prxshetty.github.io/margin/", year: "2026", preview: "/previews/margin.jpg" },
+  { name: "Nottenz", tagline: "Compare Valorant players", href: "https://nottenz.vercel.app", year: "2026", preview: "/previews/nottenz.jpg" },
+  { name: "Plume", tagline: "Typing for Android", href: "https://github.com/prxshetty/plume", year: "2026", preview: "/previews/plume.jpg" },
+  { name: "Critique", tagline: "Lightweight macOS assistant", href: "https://prxshetty.github.io/Critique/", year: "2026", preview: "/previews/critique.jpg" },
+  { name: "Hugo Noir", tagline: "Built with Go", href: "https://themes.gohugo.io/themes/hugo-noir/", year: "2025", preview: "/previews/noir.jpg" },
+  { name: "Grok Interviews", tagline: "3.6M interview questions", href: "https://github.com/prxshetty/grokinterviews", year: "2025", preview: "/previews/grok.jpg" },
+  { name: "Lumi", tagline: "Foundational Mac-control agent", href: "https://devpost.com/software/lumi-personal-ai-assistant", year: "2025", preview: "/previews/lumi.jpg" },
+  { name: "SousChefAI", tagline: "Realtime cooking assistant", href: "https://github.com/prxshetty/SousChefAI", year: "2025", preview: "/previews/souschef.jpg" },
+  { name: "JobTrail", tagline: "Job application tracker", href: "https://github.com/prxshetty/JobTrail", year: "2024", preview: "/previews/jobtrail.jpg" },
 ];
 
 const buildGroups = BUILDS.reduce<{ year: string; items: Build[] }[]>((acc, item) => {
