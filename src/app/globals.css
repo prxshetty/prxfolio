@@ -106,6 +106,13 @@ a,
   }
 }
 
+/* View Transition circle reveal: disable CSS transitions while the
+   new snapshot is captured so it reflects the final theme colors. */
+html.theme-vt body,
+html.theme-vt body *:not(canvas) {
+  transition: none !important;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

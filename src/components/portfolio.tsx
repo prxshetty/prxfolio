@@ -103,49 +103,6 @@ function FolderOpenIcon() {
   );
 }
 
-function PlayIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M7 4.5v15l13-7.5z" />
-    </svg>
-  );
-}
-
-function PauseIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <rect x="6" y="4" width="4" height="16" rx="1" />
-      <rect x="14" y="4" width="4" height="16" rx="1" />
-    </svg>
-  );
-}
-
-function VolumeIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none" />
-      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
-    </svg>
-  );
-}
-
-function VolumeMutedIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none" />
-      <path d="m16 9 6 6m0-6-6 6" />
-    </svg>
-  );
-}
-
-function FullscreenIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M8 3H3v5m18 0V3h-5m5 13v5h-5M3 16v5h5" />
-    </svg>
-  );
-}
-
 function CloseIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
@@ -344,18 +301,18 @@ function ProfileNav({ active, onSelect }: { active: SectionId; onSelect: (id: Se
 }
 
 /* Inline self-hosted video trigger: hover ~0.9s on fine pointers opens a
-   clean muted looping preview (no player chrome); click/tap opens the
-   modal player with native controls. */
+   clean muted looping preview (no player chrome); click/tap opens a
+   minimal modal player with sound -- click the video to pause/resume,
+   with just a slim seek bar (no play/pause, volume or fullscreen
+   buttons). */
 function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: string; poster: string; ariaLabel: string }) {
   const [preview, setPreview] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [fromPreview, setFromPreview] = useState(false);
   const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -386,7 +343,6 @@ function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: s
     setFromPreview(preview);
     pendingSeekRef.current = preview ? (previewVideoRef.current?.currentTime ?? null) : null;
     setPlaying(true);
-    setMuted(false);
     setProgress(0);
     setDuration(0);
     setPreview(false);
@@ -425,6 +381,29 @@ function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: s
       lastFocusedRef.current?.focus?.();
     };
   }, [modalOpen, closeVideo]);
+
+  // Ensure the modal video actually starts playing even when it opens
+  // from a hover preview: the exiting preview holds the same media, so
+  // the new element's autoplay attribute can stall at readyState 0.
+  // A short mount-time retry calling play() kicks the load loose; it
+  // stops as soon as the video has data and never overrides a pause
+  // once playback is underway.
+  useEffect(() => {
+    if (!modalOpen) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const start = () => {
+      const p = v.play();
+      if (p) void p.catch(() => undefined);
+    };
+    start();
+    const t1 = setTimeout(start, 250);
+    v.addEventListener("loadedmetadata", start, { once: true });
+    return () => {
+      clearTimeout(t1);
+      v.removeEventListener("loadedmetadata", start);
+    };
+  }, [modalOpen]);
 
   const cancelTimer = () => {
     if (timerRef.current) {
@@ -536,17 +515,18 @@ function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: s
               onClick={(e) => e.stopPropagation()}
             >
               <div
-                ref={stageRef}
                 onMouseMove={pokeControls}
                 className={`group relative bg-black ${!showControls && playing ? "cursor-none" : ""}`}
               >
                 <video
                   ref={videoRef}
-                  src={src}
+                  // Distinct URL from the hover preview: sharing the same
+                  // media URL between the exiting preview element and this
+                  // one can stall loading at readyState 0 in Chromium.
+                  src={`${src}?full`}
                   poster={poster}
                   autoPlay
                   playsInline
-                  muted={muted}
                   aria-label={`${label} video`}
                   className="block aspect-video w-full cursor-pointer"
                   onClick={() => {
@@ -573,14 +553,6 @@ function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: s
                     !showControls && playing ? "pointer-events-none opacity-0" : "opacity-100"
                   }`}
                 >
-                  <button
-                    type="button"
-                    aria-label={playing ? "Pause" : "Play"}
-                    onClick={togglePlay}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
-                  >
-                    {playing ? <PauseIcon /> : <PlayIcon />}
-                  </button>
                   <input
                     type="range"
                     min={0}
@@ -599,28 +571,6 @@ function VideoTrigger({ label, src, poster, ariaLabel }: { label: string; src: s
                   <span className="shrink-0 text-[12px] tabular-nums text-white/90">
                     {fmtTime(progress)} / {fmtTime(duration)}
                   </span>
-                  <button
-                    type="button"
-                    aria-label={muted ? "Unmute" : "Mute"}
-                    onClick={() => {
-                      const v = videoRef.current;
-                      if (v) v.muted = !muted;
-                      setMuted(!muted);
-                    }}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
-                  >
-                    {muted ? <VolumeMutedIcon /> : <VolumeIcon />}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Fullscreen"
-                    onClick={() => {
-                      stageRef.current?.requestFullscreen().catch(() => undefined);
-                    }}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-95"
-                  >
-                    <FullscreenIcon />
-                  </button>
                 </div>
               </div>
             </motion.div>
@@ -645,14 +595,108 @@ export default function Portfolio() {
   );
   const projectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDark = useSyncExternalStore(subscribeDark, getDarkSnapshot, getServerDarkSnapshot);
+  const themeTargetRef = useRef<boolean | null>(null);
 
+  // Theme toggle: a single View Transition circle reveal expanding from
+  // the globe's on-screen position, with a soft blurred edge (same
+  // mechanism as react-theme-switch-animation's BLUR_CIRCLE reveal).
+  // The canvas art redraws synchronously inside the callback (via
+  // stipple-theme) so the "new" snapshot carries the complete new theme.
+  // Falls back to an instant switch when the API or motion is
+  // unavailable.
   const toggleTheme = () => {
-    const next = !document.documentElement.classList.contains("dark");
-    document.documentElement.classList.toggle("dark", next);
+    const current = themeTargetRef.current ?? document.documentElement.classList.contains("dark");
+    const next = !current;
+    themeTargetRef.current = next;
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {
       /* storage unavailable — theme still applies for this visit */
+    }
+
+    const root = document.documentElement;
+    const apply = () => {
+      root.classList.toggle("dark", next);
+      // Redraw the canvases synchronously before the new snapshot is taken.
+      window.dispatchEvent(new CustomEvent("stipple-theme", { detail: { dark: next } }));
+    };
+
+    type VTDocument = Document & {
+      startViewTransition?: (cb: () => void) => { finished?: Promise<void> };
+    };
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const vtDoc = document as VTDocument;
+    if (!vtDoc.startViewTransition || reduced) {
+      apply();
+      playRefClick(0.75);
+      return;
+    }
+
+    // Globe centre in viewport coordinates (art canvas maps source
+    // 455,385 inside the 1134x690 frame); fall back to the corner.
+    let x = window.innerWidth - 60;
+    let y = window.innerHeight - 80;
+    const artEl = document.querySelector<HTMLCanvasElement>("canvas[data-stipple-art]");
+    if (artEl) {
+      const r = artEl.getBoundingClientRect();
+      if (r.width > 0) {
+        x = r.left + (455 / 1134) * r.width;
+        y = r.top + (385 / 690) * r.height;
+      }
+    }
+    const maxRadius = Math.max(
+      Math.hypot(x, y),
+      Math.hypot(window.innerWidth - x, y),
+      Math.hypot(x, window.innerHeight - y),
+      Math.hypot(window.innerWidth - x, window.innerHeight - y),
+    );
+    // Extra radius covers the feathered edge so corners are fully
+    // revealed at the end.
+    const size = Math.ceil(maxRadius * 3.3);
+    const duration = 950;
+    // Soft-blurred circle mask (BLUR_CIRCLE-style): the circle sits
+    // inside the viewBox (r=40 of 50) so the Gaussian feather is never
+    // clipped by the mask image's own box, giving a clean glowing edge
+    // between the old and new themes.
+    const circleMask = `url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100"><defs><filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6"/></filter></defs><circle cx="0" cy="0" r="40" fill="white" filter="url(%23b)"/></svg>')`;
+
+    const style = document.createElement("style");
+    style.id = "theme-vt-style";
+    style.textContent = `
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none;
+        mix-blend-mode: normal;
+      }
+      ::view-transition-new(root) {
+        mask: ${circleMask} 0 0 / 0 no-repeat;
+        animation: themeCircleReveal ${duration}ms cubic-bezier(0.23, 1, 0.32, 1) both;
+        will-change: mask-size, mask-position;
+      }
+      @keyframes themeCircleReveal {
+        from {
+          mask-size: 0px;
+          mask-position: ${x}px ${y}px;
+        }
+        to {
+          mask-size: ${size}px;
+          mask-position: ${x - size / 2}px ${y - size / 2}px;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+    root.classList.add("theme-vt");
+    const cleanup = () => {
+      root.classList.remove("theme-vt");
+      style.remove();
+    };
+    try {
+      const vt = vtDoc.startViewTransition(apply);
+      if (vt?.finished) vt.finished.then(cleanup, cleanup);
+      else window.setTimeout(cleanup, duration + 80);
+    } catch {
+      cleanup();
+      apply();
     }
     playRefClick(0.75);
   };
@@ -714,9 +758,8 @@ export default function Portfolio() {
                         <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />.
                       </p>
                       <p className="reveal" style={revealDelay(2)}>
-                        Alongside that, I&apos;m building HireMeOrElse, a computer-use agent that automates the job search and application process —
-                        and I&apos;ve also built {renderInlineLinks("[Margin](https://prxshetty.github.io/margin/)", "margin")},{" "}
-                        {renderInlineLinks("[Hugo Noir](https://themes.gohugo.io/themes/hugo-noir/)", "noir")}, and Critique.
+                        In my free time, I&apos;m building a fully automated, end-to-end job search and application agent — private by design,
+                        with LLMs never reading your personal data.
                       </p>
                       <p className="reveal" style={revealDelay(3)}>
                         Feel free to say hello if you&apos;d like to chat or work together — or read it in{" "}

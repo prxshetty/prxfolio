@@ -8,11 +8,13 @@ import { useEffect, useRef } from "react";
    r*100 u8, luminance u8, opacity u8). Frame cropped to 690 of the
    original 860 units of height (the dense artwork ends near y=640).
    The dots are split into two groups at decode time:
-   - CORE (hand, palm, fingers, thumb, globe, ~28k dots): drawn
+   - CORE (hand, palm, fingers, thumb, globe, ~32.6k dots): drawn
      statically in the art canvas, supersampled (backing resolution
      >= 2x CSS px) so every dot stays crisp at any display scale.
-     On a light/dark toggle these dots scramble-flip white<->dark in
-     random order with a brief jitter over ~750ms, then resolve.
+     Light/dark toggles are a single View Transition circle reveal
+     from the globe (see toggleTheme in portfolio.tsx); the canvases
+     redraw synchronously with the new palette inside that callback
+     so both snapshots carry complete old/new themes.
    - SCATTER (rays + halo dust, ~8.7k dots): REMOVED from the static
      canvas and reborn as dynamic motes in the emission canvas --
      each starts at its original dot position and drifts slowly
@@ -24,10 +26,10 @@ import { useEffect, useRef } from "react";
    169deg) plus a long radial dust tail, so the rays stream across
    the page with a matching density. Both canvases are supersampled
    for crisp dots in dark and light themes; light mode uses a deeper
-   ink glow so it reads on white. First load shows a still frame while
-   the intro reveal resolves, then the emission starts drifting. Shown
-   on mobile too: the artwork fits the viewport width (no horizontal
-   crop) and scales proportionally. */
+   ink glow so it reads on white. First load plays an intro sequence:
+   dark screen -> hand + globe fade in together -> glow + emitting
+   dust fade in already moving. Shown on mobile too: the artwork fits
+   the viewport width (no horizontal crop) and scales proportionally. */
 
 const DATA = `
 Fq4L5lI1Axi/CmddNQMBgRDqUjUDHygZXlI1Ax3NERZRNQMLSgiuUTUDHoQZK0Y1Aw2YDa9jNQMgIBKkQDUDFscQ8E41Ayc9Ed5RNQMPywg4UTUDFJYQR1E1
@@ -2938,14 +2940,8 @@ export default function StippleArt() {
     const rs = new Float32Array(n);
     const lums = new Uint8Array(n);
     const alphas = new Uint8Array(n);
-    const flipHash = new Float32Array(n);
     const coreFlag = new Uint8Array(n);
     const scatterIdx: number[] = [];
-    let seed = 987654321;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
     for (let i = 0; i < n; i++) {
       const off = i * 7;
       xs[i] = view.getUint16(off, false) / 10;
@@ -2953,7 +2949,6 @@ export default function StippleArt() {
       rs[i] = bytes[off + 4] / 100;
       lums[i] = bytes[off + 5];
       alphas[i] = bytes[off + 6];
-      flipHash[i] = rnd();
 
       const dx = xs[i] - GX;
       const dy = ys[i] - GY;
@@ -2972,12 +2967,8 @@ export default function StippleArt() {
           inMass = true;
         }
       }
-      const core = inMass && alphas[i] / 255 > 0.35 && lums[i] > 90;
-      if (core) {
-        coreFlag[i] = 1;
-      } else {
-        scatterIdx.push(i);
-      }
+      if (inMass) coreFlag[i] = 1;
+      else scatterIdx.push(i);
     }
 
     const inkOf = () =>
@@ -2987,12 +2978,8 @@ export default function StippleArt() {
     let ink = inkOf();
     let dark = document.documentElement.classList.contains("dark");
 
-    // ---- Artwork drawing: CORE dots only (static or scrambling) ----
-    const BUCKETS = Array.from(
-      { length: 32 },
-      (_, i) => `rgb(${i * 8 + 4}, ${i * 8 + 4}, ${i * 8 + 4})`,
-    );
-    const drawArtwork = (progress: number, targetDark: boolean, frame: number) => {
+    // ---- Artwork drawing: CORE dots only ----
+    const drawArtwork = (targetDark: boolean) => {
       const width = art.clientWidth;
       const height = art.clientHeight;
       if (!width || !height) return;
@@ -3006,70 +2993,41 @@ export default function StippleArt() {
       actx.setTransform(pw / W, 0, 0, ph / H, 0, 0);
       actx.clearRect(0, 0, W, H);
 
-      if (progress >= 1) {
-        let lastLum = -1;
-        let lastAlpha = -1;
-        for (let i = 0; i < n; i++) {
-          if (!coreFlag[i]) continue;
-          const lum = targetDark ? lums[i] : 255 - lums[i];
-          const alpha = alphas[i] / 255;
-          if (lum !== lastLum) {
-            actx.fillStyle = `rgb(${lum}, ${lum}, ${lum})`;
-            lastLum = lum;
-          }
-          if (alpha !== lastAlpha) {
-            actx.globalAlpha = alpha;
-            lastAlpha = alpha;
-          }
-          actx.beginPath();
-          actx.arc(xs[i], ys[i], rs[i], 0, Math.PI * 2);
-          actx.fill();
-        }
-        actx.globalAlpha = 1;
-        return;
-      }
+      // First-load intro: dark first, then the hand + globe fade in
+      // together (see drawEmission for the later glow/emission fade-in).
+      const introElapsed = performance.now() - mountTime;
+      const coreK = reduced ? 1 : smooth(150, 900, introElapsed);
+      if (coreK <= 0.002) return;
 
-      // Mid-scramble: each core dot flips from the old theme's
-      // luminance to the new one when its hash passes the progress,
-      // jittering until it flips.
-      let lastKey = -1;
+      let lastLum = -1;
       let lastAlpha = -1;
       for (let i = 0; i < n; i++) {
         if (!coreFlag[i]) continue;
-        const flipped = flipHash[i] < progress;
-        const base = flipped === targetDark ? lums[i] : 255 - lums[i];
-        const key = Math.min(31, base >> 3);
-        if (key !== lastKey) {
-          actx.fillStyle = BUCKETS[key];
-          lastKey = key;
+        const lum = targetDark ? lums[i] : 255 - lums[i];
+        const alpha = (alphas[i] / 255) * coreK;
+        if (lum !== lastLum) {
+          actx.fillStyle = `rgb(${lum}, ${lum}, ${lum})`;
+          lastLum = lum;
         }
-        const alpha = alphas[i] / 255;
         if (alpha !== lastAlpha) {
           actx.globalAlpha = alpha;
           lastAlpha = alpha;
         }
-        let x = xs[i];
-        let y = ys[i];
-        if (!flipped) {
-          const j = ((i * 2654435761 + frame * 40503) % 1000) / 1000 - 0.5;
-          const k = ((i * 1597334677 + frame * 13007) % 1000) / 1000 - 0.5;
-          x += j * 5;
-          y += k * 5;
-        }
         actx.beginPath();
-        actx.arc(x, y, rs[i], 0, Math.PI * 2);
+        actx.arc(xs[i], ys[i], rs[i], 0, Math.PI * 2);
         actx.fill();
       }
       actx.globalAlpha = 1;
     };
 
     // ---- Emission field: dynamic dust + moving ray streams ----
-    const inkRgb = () => {
-      const m = /^#?([0-9a-f]{6})$/i.exec(ink);
-      if (!m) return "237,237,237";
+    const parseRgb = (color: string): [number, number, number] => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(color);
+      if (!m) return [237, 237, 237];
       const v = parseInt(m[1], 16);
-      return `${(v >> 16) & 255},${(v >> 8) & 255},${v & 255}`;
+      return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
     };
+    const inkRgb = () => parseRgb(ink).join(",");
 
     type Mote = {
       ang: number;
@@ -3190,7 +3148,7 @@ export default function StippleArt() {
         pushSynthetic(rnd() * Math.PI * 2, radial());
       }
 
-      const darkNow = document.documentElement.classList.contains("dark");
+      const darkNow = dark;
       const rgb = inkRgb();
       glow = sctx.createRadialGradient(
         globeSX,
@@ -3214,7 +3172,7 @@ export default function StippleArt() {
       return t * t * (3 - 2 * t);
     };
 
-    const drawEmission = (now: number, fade: number) => {
+    const drawEmission = (now: number) => {
       const dpr = backingDpr();
       const vw = spark.clientWidth || window.innerWidth;
       const vh = spark.clientHeight || window.innerHeight;
@@ -3228,8 +3186,15 @@ export default function StippleArt() {
       sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sctx.clearRect(0, 0, vw, vh);
 
+      // Glow + emission fade in after the hand + globe, already in
+      // motion while fading in.
+      const introGlow = reduced
+        ? 1
+        : smooth(750, 1450, performance.now() - mountTime);
+      if (introGlow <= 0.002) return;
+
       if (glow) {
-        sctx.globalAlpha = fade;
+        sctx.globalAlpha = introGlow;
         sctx.fillStyle = glow;
         sctx.fillRect(0, 0, vw, vh);
         sctx.globalAlpha = 1;
@@ -3247,7 +3212,7 @@ export default function StippleArt() {
         const tw = reduced
           ? 0.88
           : 0.88 + 0.12 * Math.sin(t * p.tw + p.twPhase);
-        sctx.globalAlpha = Math.min(1, p.alpha * env * tw) * fade;
+        sctx.globalAlpha = Math.min(1, p.alpha * env * tw) * introGlow;
         const ca = Math.cos(p.ang);
         const sa = Math.sin(p.ang);
         sctx.beginPath();
@@ -3261,52 +3226,54 @@ export default function StippleArt() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let lastDraw = 0;
-    let transStart = -1;
-    const TRANS_MS = 750;
-    // First load renders a still frame (no drifting motion) while the
-    // per-paragraph intro reveal resolves; the emission starts moving
-    // once the reveal has settled.
-    const MOTION_DELAY_MS = reduced ? Infinity : 1100;
+    // First-load intro timeline (ms from mount): 0-150 blank/dark,
+    // 150-900 hand + globe fade in together, 750-1450 glow + moving
+    // emission fade in. Emission drift runs from mount, so by the
+    // time the glow appears the dust is already in motion.
     const mountTime = performance.now();
-    let motionStart = -1;
+    const INTRO_MS = 1500;
 
     const frame = (now: number) => {
       if (now - lastDraw > 50) {
         lastDraw = now;
-        let fade = 1;
-        if (transStart >= 0) {
-          const p = Math.min(1, (now - transStart) / TRANS_MS);
-          fade = 0.35 + 0.65 * p;
-          drawArtwork(p, dark, Math.floor(now / 50));
-          if (p >= 1) transStart = -1;
+        if (!reduced && now - mountTime < INTRO_MS + 80) {
+          drawArtwork(dark);
         }
-        if (motionStart < 0 && now - mountTime >= MOTION_DELAY_MS) {
-          motionStart = now;
-        }
-        const emissionNow = motionStart < 0 ? 0 : now - motionStart;
-        drawEmission(emissionNow, fade);
+        drawEmission(Math.max(0, now - mountTime));
       }
       raf = requestAnimationFrame(frame);
     };
 
     const ro = new ResizeObserver(() => {
       buildEmission();
-      drawArtwork(1, dark, 0);
+      drawArtwork(dark);
     });
     ro.observe(spark);
     ro.observe(art);
 
-    const obs = new MutationObserver(() => {
-      const nowDark = document.documentElement.classList.contains("dark");
+    // Theme toggle: portfolio.tsx dispatches this inside the View
+    // Transition callback, so both canvases redraw synchronously with
+    // the new theme before the new snapshot is captured. The reveal
+    // animation itself is the circular View Transition mask from the
+    // globe; the canvases just switch palette here.
+    const applyTheme = (nowDark: boolean) => {
       if (nowDark === dark) return;
       dark = nowDark;
-      ink = inkOf();
+      ink = nowDark ? "#ededed" : "#171717";
       buildEmission();
-      if (reduced) {
-        drawArtwork(1, dark, 0);
-      } else {
-        transStart = performance.now();
-      }
+      drawArtwork(dark);
+      drawEmission(Math.max(0, performance.now() - mountTime));
+    };
+    const onStippleTheme = (e: Event) => {
+      const detail = (e as CustomEvent<{ dark?: boolean }>).detail;
+      if (typeof detail?.dark === "boolean") applyTheme(detail.dark);
+    };
+    window.addEventListener("stipple-theme", onStippleTheme);
+
+    // Fallback for external/class-based theme changes.
+    const obs = new MutationObserver(() => {
+      const nowDark = document.documentElement.classList.contains("dark");
+      if (nowDark !== dark) applyTheme(nowDark);
     });
     obs.observe(document.documentElement, {
       attributes: true,
@@ -3314,12 +3281,13 @@ export default function StippleArt() {
     });
 
     buildEmission();
-    drawArtwork(1, dark, 0);
+    drawArtwork(dark);
     raf = requestAnimationFrame(frame);
 
     return () => {
       ro.disconnect();
       obs.disconnect();
+      window.removeEventListener("stipple-theme", onStippleTheme);
       cancelAnimationFrame(raf);
     };
   }, []);
@@ -3333,6 +3301,7 @@ export default function StippleArt() {
       />
       <canvas
         ref={artRef}
+        data-stipple-art=""
         aria-hidden="true"
         className="pointer-events-none fixed right-0 bottom-0 z-[1] aspect-[1134/690] h-auto w-[min(48vw,500px)] translate-x-0 select-none md:w-[min(46vw,500px)] md:translate-x-[20%]"
       />
