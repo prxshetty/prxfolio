@@ -73,7 +73,13 @@ a,
 }
 
 /* Entrance: content resolves from a soft blur into place, staggered
-   via --reveal-delay. Visible by default if animations are unavailable. */
+   via --reveal-delay. Visible by default if animations are unavailable.
+   Until the artwork's first pixels render (html.art-ready, added by
+   StippleArt; portfolio.tsx adds a safety fallback), reveals are paused
+   at their from-state so text never animates ahead of the art. */
+html:not(.art-ready) .reveal {
+  animation-play-state: paused;
+}
 @keyframes reveal-in {
   from {
     opacity: 0;

@@ -5,31 +5,37 @@ import { useEffect, useRef } from "react";
 /* Stipple hand-and-globe artwork, rendered in code on canvas from
    packed dot data (DATA below; extracted from the original
    stipple_art.svg: per dot 7 bytes -- cx*10 u16, cy*10 u16,
-   r*100 u8, luminance u8, opacity u8). Frame cropped to 690 of the
-   original 860 units of height (the dense artwork ends near y=640).
-   The dots are split into two groups at decode time:
-   - CORE (hand, palm, fingers, thumb, globe, ~32.6k dots): drawn
-     statically in the art canvas, supersampled (backing resolution
-     >= 2x CSS px) so every dot stays crisp at any display scale.
-     Light/dark toggles are a single View Transition circle reveal
-     from the globe (see toggleTheme in portfolio.tsx); the canvases
-     redraw synchronously with the new palette inside that callback
-     so both snapshots carry complete old/new themes.
-   - SCATTER (rays + halo dust, ~8.7k dots): REMOVED from the static
-     canvas and reborn as dynamic motes in the emission canvas --
-     each starts at its original dot position and drifts slowly
-     outward from the globe (halo slower, ray dust a bit faster) on a
-     fading loop, so no static particle blocks remain around the
-     hand or rays.
-   The emission canvas also adds continuous moving ray streams along
-   the artwork's measured ray angles (-64.3deg, -138.7deg,
-   169deg) plus a long radial dust tail, so the rays stream across
-   the page with a matching density. Both canvases are supersampled
-   for crisp dots in dark and light themes; light mode uses a deeper
-   ink glow so it reads on white. First load plays an intro sequence:
-   dark screen -> hand + globe fade in together -> glow + emitting
-   dust fade in already moving. Shown on mobile too: the artwork fits
-   the viewport width (no horizontal crop) and scales proportionally. */
+   r*100 u8, luminance u8, opacity u8), plus ~1.2k procedural dots
+   that feather the three rays (tight core + soft fan, aligned with
+   each ray's direction and falling density) past their original ends
+   with the same narrow angular spread, so they don't appear clipped at
+   the top edge of the old frame.
+   Every dot (hand, globe, rays, halo) is one unified population drawn
+   on the full-screen emission canvas, so dots can travel anywhere on
+   the page with no clipping at the artwork's frame. Each dot starts
+   at its artwork position, then dissipates: each dot travels outward
+   along a gently easing-in, reduced cruise velocity in its
+   initial direction (home radial
+   direction, steered only slightly toward its nearest ray at
+   departure -- -64.3deg, -138.7deg, 169deg), spreading across the
+   whole page and staying visible there until it drifts off-screen.
+   There is no background halo or beam shape: the particles are the
+   only light source. The text reveal waits for the artwork's first
+   visible pixels (html.art-ready). The (transparent) art canvas remains
+   in the DOM only as the positioning anchor the theme reveal uses to
+   locate the globe. Supersampled (>= 2x CSS px) for crisp dots in
+   both themes. Light/dark toggles are a single View Transition circle
+   reveal from the globe (see toggleTheme in portfolio.tsx); the
+   canvas redraws synchronously with the new palette inside that
+   callback so the snapshots carry complete old/new themes. First
+   load: dark -> hand + globe fade in together (halo/ray dots stay
+   hidden, so the first frame is a clean static hand + globe) -> halo
+   dots emerge as emission begins after a hold, and all dots spread
+   across the background at constant easing-in velocity. No halo or
+   beam graphics: the particles themselves are the only light. Mobile:
+   artwork
+   fits the viewport width (no horizontal crop) and scales
+   proportionally. */
 
 const DATA = `
 Fq4L5lI1Axi/CmddNQMBgRDqUjUDHygZXlI1Ax3NERZRNQMLSgiuUTUDHoQZK0Y1Aw2YDa9jNQMgIBKkQDUDFscQ8E41Ayc9Ed5RNQMPywg4UTUDFJYQR1E1
@@ -2929,128 +2935,239 @@ export default function StippleArt() {
     const backingDpr = () =>
       Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
 
-    // Decode once; core mask, scatter list and theme scramble all
-    // reuse these arrays.
+    // Decode once; dot positions and dissipation params all reuse
+    // these arrays.
     const bin = atob(DATA.replace(/\s/g, ""));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const view = new DataView(bytes.buffer);
-    const n = bytes.byteLength / 7;
+    const origN = bytes.byteLength / 7;
+    // A short procedural feather continuing the three rays just past
+    // their original endpoints (where the SVG frame clipped them),
+    // matching the original angular spread (~5-7 deg) and radial
+    // falloff. They start static with the artwork and join the same
+    // one-way dissipation.
+    const EXTRA = 950;
+    const n = origN + EXTRA;
     const xs = new Float32Array(n);
     const ys = new Float32Array(n);
     const rs = new Float32Array(n);
     const lums = new Uint8Array(n);
     const alphas = new Uint8Array(n);
-    const coreFlag = new Uint8Array(n);
-    const scatterIdx: number[] = [];
-    for (let i = 0; i < n; i++) {
+    // One-way dissipation params for every dot (source units/seconds).
+    // All dots live on the full-screen emission canvas, so nothing is
+    // clipped by the artwork frame while travelling.
+    const cA0 = new Float32Array(n);
+    const cVelA = new Float32Array(n); // departure velocity angle
+    const cVelCos = new Float32Array(n);
+    const cVelSin = new Float32Array(n);
+    const cSpeed = new Float32Array(n); // constant velocity, source units/sec
+    const cStart = new Float32Array(n);
+    const cDur = new Float32Array(n);
+    const cTravel = new Float32Array(n);
+    const ambientK = new Float32Array(n).fill(1); // smooth ray-proximity falloff
+    let seed = 987654321;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const RAY_DEGS = [-64.3, -138.7, 169.0];
+    for (let i = 0; i < origN; i++) {
       const off = i * 7;
       xs[i] = view.getUint16(off, false) / 10;
       ys[i] = view.getUint16(off + 2, false) / 10;
       rs[i] = bytes[off + 4] / 100;
       lums[i] = bytes[off + 5];
       alphas[i] = bytes[off + 6];
-
+    }
+    {
+      let es = 24681357;
+      const ernd = () => {
+        es = (es * 16807) % 2147483647;
+        return (es - 1) / 2147483646;
+      };
+      const gauss = () => {
+        const u = Math.max(1e-6, ernd());
+        return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * ernd());
+      };
+      // Start just inside each original ray's endpoint so the
+      // continuation overlaps smoothly, and taper over a short span.
+      // Static feather continuing the rays past where the original
+      // frame clipped them: a tight core plus a soft wider fan around
+      // each ray, distributed uniformly along the span with density
+      // and alpha falling off with distance (no tip clusters).
+      const specs: { deg: number; count: number; d0: number; span: number; sigma: number; alpha: number; decay: number }[] = [
+        // top-right ray (-64.3): the visible gap above its old tip
+        // (matches the original tail: lum ~112, alpha ~0.30, sigma ~5)
+        { deg: -64.3, count: 190, d0: 410, span: 270, sigma: 5.2, alpha: 0.32, decay: 160 },
+        { deg: -64.3, count: 60, d0: 405, span: 240, sigma: 9.5, alpha: 0.12, decay: 150 },
+        // upper-left ray (-138.7): sparse upper-left stretch
+        { deg: -138.7, count: 230, d0: 430, span: 290, sigma: 7.5, alpha: 0.27, decay: 150 },
+        { deg: -138.7, count: 90, d0: 410, span: 240, sigma: 11.0, alpha: 0.11, decay: 150 },
+        // left ray (169): small top-up
+        { deg: 169.0, count: 50, d0: 412, span: 140, sigma: 7.5, alpha: 0.23, decay: 110 },
+        { deg: 169.0, count: 30, d0: 402, span: 150, sigma: 11.0, alpha: 0.10, decay: 120 },
+      ];
+      let idx = origN;
+      for (const sp of specs) {
+        const a0 = (sp.deg * Math.PI) / 180;
+        const cx = Math.cos(a0);
+        const cy = Math.sin(a0);
+        for (let k = 0; k < sp.count && idx < n; k++, idx++) {
+          const u = ernd();
+          const d = sp.d0 + u * sp.span;
+          // Slight spread growth with distance, same narrow ray shape.
+          const sigRad = ((sp.sigma + (d - sp.d0) * 0.006) * Math.PI) / 180;
+          const perp = gauss() * d * sigRad;
+          xs[idx] = GX + cx * d - cy * perp;
+          ys[idx] = GY + cy * d + cx * perp;
+          rs[idx] = 0.58 + Math.pow(ernd(), 1.2) * 1.42;
+          // Match the original ray tail's tone and per-dot alpha
+          // variance (lum ~112 mean, alpha 0.01-0.64, mean ~0.30).
+          lums[idx] = Math.round(65 + ernd() * 115);
+          const aBase = Math.min(0.85, sp.alpha * (0.2 + ernd() * 1.5));
+          alphas[idx] = Math.round(
+            255 * aBase * Math.exp(-(d - sp.d0) / sp.decay),
+          );
+        }
+      }
+      // Any leftover slots stay transparent (never drawn).
+      for (; idx < n; idx++) {
+        xs[idx] = 0;
+        ys[idx] = 0;
+        rs[idx] = 0;
+        lums[idx] = 0;
+        alphas[idx] = 0;
+      }
+    }
+    for (let i = 0; i < n; i++) {
       const dx = xs[i] - GX;
       const dy = ys[i] - GY;
       const d = Math.hypot(dx, dy);
       const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-      // Solid mass = globe disk + hand/palm/fingers/thumb sectors,
-      // excluding the thin left ray and only keeping bright/large
-      // dots (dim specks outside the mass are scatter).
+      const angRad = Math.atan2(dy, dx);
+
+      // Suppress ambient scatter far from the three rays so the artwork
+      // reads as heat around the rays (sun-like), not a scattered
+      // rectangular image. Hand/globe mass is always kept intact.
       let inMass = d <= GR * 1.03;
       if (!inMass) {
-        if (ang > 158 && ang < 180 && d > 1.08 * GR) {
-          inMass = false; // left ray
-        } else if (ang >= -35 && ang <= 65 && d > 0.68 * GR) {
-          inMass = true;
-        } else if (ang > 65 && ang <= 190 && d > 0.5 * GR) {
-          inMass = true;
-        }
+        if (ang > 158 && ang < 180 && d > 1.08 * GR) inMass = false; // left ray
+        else if (ang >= -25 && ang < 25 && d > 1.22 * GR && d < 2.2 * GR) inMass = true;
+        else if (ang >= 25 && ang <= 70 && d > 1.03 * GR && d < 2.9 * GR) inMass = true;
+        else if (ang > 70 && ang <= 100 && d > 1.25 * GR && d < 2.3 * GR) inMass = true;
+        else if (ang > 100 && ang <= 190 && d > 0.5 * GR && d < 1.9 * GR) inMass = true;
       }
-      if (inMass) coreFlag[i] = 1;
-      else scatterIdx.push(i);
+      let rayMin = Infinity;
+      for (const rd of RAY_DEGS) {
+        let diff = Math.abs(ang - rd) % 360;
+        if (diff > 180) diff = 360 - diff;
+        if (diff < rayMin) rayMin = diff;
+      }
+      // Smooth radiant falloff around the rays: full strength on a ray,
+      // easing down gently with angular distance (no hard cutoff line).
+      // Hand/globe mass is always full strength.
+      if (!inMass) {
+        ambientK[i] =
+          0.16 + 0.84 * Math.exp(-0.5 * Math.pow(rayMin / 17, 2));
+      }
+
+      // Smooth steering field: Gaussian-weighted mean angular pull from
+      // all three rays. Unlike a nearest-ray switch this is continuous
+      // across the bisectors between rays, so no separation line/seam
+      // appears between the spreading streams.
+      let pull = 0;
+      let wSum = 0;
+      for (const rd of RAY_DEGS) {
+        let diff = ((rd - ang + 540) % 360) - 180; // signed deg in [-180,180)
+        if (diff <= -180) diff += 360;
+        const w = Math.exp(-0.5 * Math.pow(diff / 85, 2));
+        pull += w * (diff * Math.PI) / 180;
+        wSum += w;
+      }
+      const steerDelta = wSum > 0 ? pull / wSum : 0;
+      cA0[i] = angRad;
+      cVelA[i] = angRad + 0.12 * steerDelta + (rnd() + rnd() - 1) * 0.14;
+      cVelCos[i] = Math.cos(cVelA[i]);
+      cVelSin[i] = Math.sin(cVelA[i]);
+      const norm = Math.min(1, d / 600);
+      cStart[i] = 0.05 + rnd() * 4.5 + (1 - norm) * 3.5;
+      cDur[i] = 16 + rnd() * 14;
+      cTravel[i] = 200 + Math.pow(rnd(), 1.3) * 1400;
+      const coreF = 0.08 + 0.92 * Math.pow(Math.min(1, d / GR), 1.5);
+      cSpeed[i] = (cTravel[i] / cDur[i]) * coreF;
     }
 
-    const inkOf = () =>
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--foreground")
-        .trim() || "#ededed";
-    let ink = inkOf();
-    let dark = document.documentElement.classList.contains("dark");
-
-    // ---- Artwork drawing: CORE dots only ----
-    const drawArtwork = (targetDark: boolean) => {
-      const width = art.clientWidth;
-      const height = art.clientHeight;
-      if (!width || !height) return;
-      const dpr = backingDpr();
-      const pw = Math.round(width * dpr);
-      const ph = Math.round(height * dpr);
-      if (art.width !== pw || art.height !== ph) {
-        art.width = pw;
-        art.height = ph;
-      }
-      actx.setTransform(pw / W, 0, 0, ph / H, 0, 0);
-      actx.clearRect(0, 0, W, H);
-
-      // First-load intro: dark first, then the hand + globe fade in
-      // together (see drawEmission for the later glow/emission fade-in).
-      const introElapsed = performance.now() - mountTime;
-      const coreK = reduced ? 1 : smooth(150, 900, introElapsed);
-      if (coreK <= 0.002) return;
-
-      let lastLum = -1;
-      let lastAlpha = -1;
-      for (let i = 0; i < n; i++) {
-        if (!coreFlag[i]) continue;
-        const lum = targetDark ? lums[i] : 255 - lums[i];
-        const alpha = (alphas[i] / 255) * coreK;
-        if (lum !== lastLum) {
-          actx.fillStyle = `rgb(${lum}, ${lum}, ${lum})`;
-          lastLum = lum;
-        }
-        if (alpha !== lastAlpha) {
-          actx.globalAlpha = alpha;
-          lastAlpha = alpha;
-        }
-        actx.beginPath();
-        actx.arc(xs[i], ys[i], rs[i], 0, Math.PI * 2);
-        actx.fill();
-      }
-      actx.globalAlpha = 1;
-    };
-
-    // ---- Emission field: dynamic dust + moving ray streams ----
     const parseRgb = (color: string): [number, number, number] => {
       const m = /^#?([0-9a-f]{6})$/i.exec(color);
       if (!m) return [237, 237, 237];
       const v = parseInt(m[1], 16);
       return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
     };
-    const inkRgb = () => parseRgb(ink).join(",");
 
-    type Mote = {
-      ang: number;
-      r0: number;
-      rLen: number;
-      speed: number;
-      phase: number;
-      size: number;
-      alpha: number;
-      tw: number;
-      twPhase: number;
+    const inkOf = () =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--foreground")
+        .trim() || "#ededed";
+    const cssRgb = (name: string) => {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      if (!v) return "";
+      return parseRgb(v).join(",");
     };
-    let motes: Mote[] = [];
+    let ink = inkOf();
+    let dark = document.documentElement.classList.contains("dark");
+
+    let dotLut: string[] = [];
+    const buildDotLut = () => {
+      const css = getComputedStyle(document.documentElement);
+      const fg = parseRgb(css.getPropertyValue("--foreground").trim() || ink);
+      const bg = parseRgb(
+        css.getPropertyValue("--background").trim() || (dark ? "#0f0f0f" : "#ffffff"),
+      );
+      // Upper ink stop = 74% from background toward --foreground, which
+      // lands on the site's --text-secondary tone in both themes (body
+      // copy brightness), so the art never outshines the text.
+      const dim = bg.map((b, k) => Math.round(b + (fg[k] - b) * 0.3));
+      const hi = bg.map((b, k) => Math.round(b + (fg[k] - b) * 0.74));
+      dotLut = Array.from({ length: 256 }, (_, lum) => {
+        const t = Math.pow(lum / 255, 1.08);
+        const c = dim.map((lo, k) => Math.round(lo + (hi[k] - lo) * t));
+        return `rgb(${c[0]},${c[1]},${c[2]})`;
+      });
+    };
+
+    const smooth = (a: number, b: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+
+    // ---- Main loop ----
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    let lastDraw = 0;
+    // First-load intro timeline (ms from mount): 0-150 blank/dark,
+    // 150-900 full artwork fades in together while dissipation already
+    // begins almost immediately (HOLD_S ≈ 0.12s).
+    const mountTime = performance.now();
+    const HOLD_S = 1.15;
+
+    // ---- Emission canvas: every dot, dissipating outward ----
     let globeSX = 0;
     let globeSY = 0;
     let globeSR = 0;
-    let glow: CanvasGradient | null = null;
+    let artScale = 500 / W;
+    let glowCache: CanvasGradient | null = null;
+    let glowCacheR = -1;
+    let glowCacheDark = false;
+    // Max-glow timeout: all particle journeys (max cStart + cDur ≈ 39s)
+    // finish around 40s after the hold, so the glow reaches its full
+    // extent only then.
+    const GLOW_FULL_S = HOLD_S + 40;
 
-    const buildEmission = () => {
+    const measureGeometry = () => {
       const vw = spark.clientWidth || window.innerWidth;
       const vh = spark.clientHeight || window.innerHeight;
       const rect = art.getBoundingClientRect();
-      const scale = rect.width > 0 ? rect.width / W : 580 / W;
+      artScale = rect.width > 0 ? rect.width / W : 500 / W;
       if (rect.width > 0) {
         globeSX = rect.left + (GX / W) * rect.width;
         globeSY = rect.top + (GY / H) * rect.height;
@@ -3058,118 +3175,9 @@ export default function StippleArt() {
       } else {
         globeSX = vw - 60;
         globeSY = vh - 80;
-        globeSR = (GR / W) * 580;
+        globeSR = (GR / W) * 500;
       }
-      const diag = Math.hypot(vw, vh);
-      const RIM = globeSR;
-      const dMax = diag * 1.2;
-
-      let seed = 13572468;
-      const rnd = () => {
-        seed = (seed * 16807) % 2147483647;
-        return (seed - 1) / 2147483646;
-      };
-      const gauss = () => {
-        const u = Math.max(1e-6, rnd());
-        const v = rnd();
-        return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-      };
-
-      motes = [];
-
-      // 1) Every former scatter dot becomes a live mote at its own
-      //    original position: halo dust drifts slowly outward, ray
-      //    dust drifts a bit faster. Long fade-in/out at the loop
-      //    edges means no particle ever pops.
-      for (const i of scatterIdx) {
-        const dx = xs[i] - GX;
-        const dy = ys[i] - GY;
-        const d = Math.hypot(dx, dy);
-        const ang = Math.atan2(dy, dx);
-        const deg = (ang * 180) / Math.PI;
-        const isRay =
-          d > 1.05 * GR &&
-          (Math.abs(deg + 64.3) < 12 ||
-            Math.abs(deg + 138.7) < 12 ||
-            Math.abs(deg - 169) < 10);
-        const r0 = d * scale;
-        const size = Math.max(0.18, rs[i] * scale);
-        const alpha = alphas[i] / 255;
-        motes.push({
-          ang,
-          r0,
-          rLen: isRay ? 90 + rnd() * 280 : 35 + rnd() * 130,
-          speed: isRay ? 6 + rnd() * 10 : 2.2 + rnd() * 5.5,
-          phase: rnd(),
-          size,
-          alpha,
-          tw: 0.25 + rnd() * 0.6,
-          twPhase: rnd() * Math.PI * 2,
-        });
-      }
-
-      // 2) Synthetic long-tail streams so the rays and dust reach
-      //    across the whole page with a matching density.
-      // Scale far-field motes with the artwork's display scale so
-      // mobile dots keep the same proportions as desktop.
-      const rel = scale / (580 / W);
-      const L = 150;
-      const radial = () => {
-        const u = Math.max(1e-9, rnd() * rnd());
-        const d = RIM - L * Math.log(u);
-        return d > dMax ? dMax * rnd() : d;
-      };
-      const pushSynthetic = (ang: number, d: number) => {
-        const tail = Math.exp(-(d - RIM) / 420);
-        motes.push({
-          ang,
-          r0: d,
-          rLen: Math.min(900, 140 + rnd() * rnd() * 700),
-          speed: 5 + rnd() * 11,
-          phase: rnd(),
-          size: (0.2 + rnd() * 0.55 + (rnd() < 0.08 ? 0.35 : 0)) * Math.max(0.55, rel),
-          alpha: Math.min(0.95, (0.26 + rnd() * 0.56) * (0.5 + 0.5 * tail)),
-          tw: 0.3 + rnd() * 0.8,
-          twPhase: rnd() * Math.PI * 2,
-        });
-      };
-      const RAYS: [number, number, number][] = [
-        [-64.3, 0.03, 750],
-        [-138.7, 0.036, 520],
-        [169.0, 0.032, 260],
-      ];
-      for (const [deg, sigma, count] of RAYS) {
-        const base = (deg * Math.PI) / 180;
-        for (let k = 0; k < count; k++) {
-          pushSynthetic(base + gauss() * sigma, radial() * 0.78);
-        }
-      }
-      for (let k = 0; k < 700; k++) {
-        pushSynthetic(rnd() * Math.PI * 2, radial());
-      }
-
-      const darkNow = dark;
-      const rgb = inkRgb();
-      glow = sctx.createRadialGradient(
-        globeSX,
-        globeSY,
-        globeSR * 0.15,
-        globeSX,
-        globeSY,
-        diag * 0.8,
-      );
-      const g0 = darkNow ? 0.2 : 0.46;
-      const g1 = darkNow ? 0.065 : 0.17;
-      const g2 = darkNow ? 0.018 : 0.055;
-      glow.addColorStop(0, `rgba(${rgb},${g0})`);
-      glow.addColorStop(0.28, `rgba(${rgb},${g1})`);
-      glow.addColorStop(0.6, `rgba(${rgb},${g2})`);
-      glow.addColorStop(1, `rgba(${rgb},0)`);
-    };
-
-    const smooth = (a: number, b: number, x: number) => {
-      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-      return t * t * (3 - 2 * t);
+      glowCacheR = -1;
     };
 
     const drawEmission = (now: number) => {
@@ -3181,72 +3189,119 @@ export default function StippleArt() {
       if (spark.width !== pw || spark.height !== ph) {
         spark.width = pw;
         spark.height = ph;
-        buildEmission();
+        measureGeometry();
       }
       sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sctx.clearRect(0, 0, vw, vh);
 
-      // Glow + emission fade in after the hand + globe, already in
-      // motion while fading in.
-      const introGlow = reduced
-        ? 1
-        : smooth(750, 1450, performance.now() - mountTime);
-      if (introGlow <= 0.002) return;
+      const tSec = reduced ? 0 : now / 1000;
+      const dissT = reduced ? 0 : Math.max(0, tSec - HOLD_S);
+      const coreIntro = reduced ? 1 : smooth(150, 900, now);
+      const introGlow = reduced ? 1 : smooth(750, 1450, now);
+      if (coreIntro <= 0.002 && introGlow <= 0.002) return false;
 
-      if (glow) {
-        sctx.globalAlpha = introGlow;
-        sctx.fillStyle = glow;
+      // Restored glow, now the end-state of the dissipation: it starts
+      // minimal around the globe and slowly expands to its full-page
+      // maximum only once all particles have finished their journeys.
+      if (introGlow > 0.002) {
+        const pGlow = reduced ? 1 : Math.max(0, Math.min(1, tSec / GLOW_FULL_S));
+        const gp = smooth(0, 1, pGlow);
+        const diag = Math.hypot(vw, vh);
+        const startR = globeSR * 1.4;
+        const glowR = startR + (diag * 0.95 - startR) * gp;
+        const rgb = dark
+          ? cssRgb("--foreground") || "237,237,237"
+          : cssRgb("--foreground") || "23,23,23";
+        const g0 = dark ? 0.2 : 0.46;
+        const g1 = dark ? 0.065 : 0.17;
+        const g2 = dark ? 0.018 : 0.055;
+        if (!glowCache || Math.abs(glowR - glowCacheR) > 2 || glowCacheDark !== dark) {
+          const grad = sctx.createRadialGradient(
+            globeSX,
+            globeSY,
+            globeSR * 0.15,
+            globeSX,
+            globeSY,
+            Math.max(globeSR * 0.2, glowR),
+          );
+          grad.addColorStop(0, `rgba(${rgb},${g0})`);
+          grad.addColorStop(0.28, `rgba(${rgb},${g1})`);
+          grad.addColorStop(0.6, `rgba(${rgb},${g2})`);
+          grad.addColorStop(1, `rgba(${rgb},0)`);
+          glowCache = grad;
+          glowCacheR = glowR;
+          glowCacheDark = dark;
+        }
+        // Minimal at the start (20% strength), full strength at max.
+        sctx.globalAlpha = introGlow * (0.2 + 0.8 * gp);
+        sctx.fillStyle = glowCache;
         sctx.fillRect(0, 0, vw, vh);
         sctx.globalAlpha = 1;
       }
 
-      sctx.fillStyle = ink;
-      const t = reduced ? 0 : now / 1000;
-      for (const p of motes) {
-        let prog = p.phase + (t * p.speed) / p.rLen;
-        prog -= Math.floor(prog);
-        if (reduced) prog = p.phase;
-        const r = p.r0 + p.rLen * prog;
-        const env = smooth(0, 0.14, prog) * smooth(1, 0.74, prog);
-        if (env <= 0.01) continue;
-        const tw = reduced
-          ? 0.88
-          : 0.88 + 0.12 * Math.sin(t * p.tw + p.twPhase);
-        sctx.globalAlpha = Math.min(1, p.alpha * env * tw) * introGlow;
-        const ca = Math.cos(p.ang);
-        const sa = Math.sin(p.ang);
+      let lastColor = "";
+      let anyVisible = false;
+      for (let i = 0; i < n; i++) {
+        let x = xs[i];
+        let y = ys[i];
+        let scaleR = rs[i] * artScale;
+        let env = 1;
+        if (alphas[i] === 0) continue;
+        if (!reduced) {
+          const at = dissT - cStart[i]; // seconds since this dot departed
+          if (at > 0) {
+            // Gentle ease-in to a reduced cruise velocity: dots keep
+            // travelling across the page (and eventually off it)
+            // instead of easing to a stop at a fixed travel distance.
+            const dist = cSpeed[i] * 0.55 * (at - 3 * (1 - Math.exp(-at / 3)));
+            x += cVelCos[i] * dist;
+            y += cVelSin[i] * dist;
+            // Slight dimming with distance travelled, never a fade-out:
+            // dots stay visible spread across the background.
+            env *= 1 - 0.2 * Math.min(1, dist / 900);
+            scaleR *= 1 - 0.12 * Math.min(1, at / cDur[i]);
+          }
+        }
+        const px = (x - GX) * artScale;
+        const py = (y - GY) * artScale;
+        const sx = globeSX + px;
+        const sy = globeSY + py;
+        if (sx < -40 || sx > vw + 40 || sy < -40 || sy > vh + 40) continue;
+        anyVisible = true;
+        const color = dotLut[lums[i]];
+        if (color !== lastColor) {
+          sctx.fillStyle = color;
+          lastColor = color;
+        }
+        sctx.globalAlpha =
+          Math.min(1, (alphas[i] / 255) * env * coreIntro * 0.85) *
+          ambientK[i];
         sctx.beginPath();
-        sctx.arc(globeSX + ca * r, globeSY + sa * r, p.size, 0, Math.PI * 2);
+        sctx.arc(sx, sy, Math.max(0.14, scaleR), 0, Math.PI * 2);
         sctx.fill();
       }
       sctx.globalAlpha = 1;
+      return anyVisible;
     };
 
-    // ---- Main loop ----
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
-    let lastDraw = 0;
-    // First-load intro timeline (ms from mount): 0-150 blank/dark,
-    // 150-900 hand + globe fade in together, 750-1450 glow + moving
-    // emission fade in. Emission drift runs from mount, so by the
-    // time the glow appears the dust is already in motion.
-    const mountTime = performance.now();
-    const INTRO_MS = 1500;
-
+    let artReadySignaled = false;
     const frame = (now: number) => {
       if (now - lastDraw > 50) {
         lastDraw = now;
-        if (!reduced && now - mountTime < INTRO_MS + 80) {
-          drawArtwork(dark);
+        const elapsed = Math.max(0, now - mountTime);
+        drawEmission(elapsed);
+        // Reveal the text only once the artwork's first pixels exist.
+        if (!artReadySignaled && elapsed > 160) {
+          artReadySignaled = true;
+          document.documentElement.classList.add("art-ready");
         }
-        drawEmission(Math.max(0, now - mountTime));
       }
       raf = requestAnimationFrame(frame);
     };
 
     const ro = new ResizeObserver(() => {
-      buildEmission();
-      drawArtwork(dark);
+      measureGeometry();
+      drawEmission(Math.max(0, performance.now() - mountTime));
     });
     ro.observe(spark);
     ro.observe(art);
@@ -3259,9 +3314,9 @@ export default function StippleArt() {
     const applyTheme = (nowDark: boolean) => {
       if (nowDark === dark) return;
       dark = nowDark;
-      ink = nowDark ? "#ededed" : "#171717";
-      buildEmission();
-      drawArtwork(dark);
+      ink = inkOf();
+      buildDotLut();
+      measureGeometry();
       drawEmission(Math.max(0, performance.now() - mountTime));
     };
     const onStippleTheme = (e: Event) => {
@@ -3280,8 +3335,9 @@ export default function StippleArt() {
       attributeFilter: ["class"],
     });
 
-    buildEmission();
-    drawArtwork(dark);
+    buildDotLut();
+    measureGeometry();
+    drawEmission(0);
     raf = requestAnimationFrame(frame);
 
     return () => {
@@ -3303,7 +3359,7 @@ export default function StippleArt() {
         ref={artRef}
         data-stipple-art=""
         aria-hidden="true"
-        className="pointer-events-none fixed right-0 bottom-0 z-[1] aspect-[1134/690] h-auto w-[min(48vw,500px)] translate-x-0 select-none md:w-[min(46vw,500px)] md:translate-x-[20%]"
+        className="pointer-events-none fixed right-0 bottom-0 z-[1] aspect-[1134/690] h-auto w-[min(48vw,500px)] translate-x-0 opacity-0 select-none md:w-[min(46vw,500px)] md:translate-x-[20%]"
       />
     </>
   );

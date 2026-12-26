@@ -700,6 +700,16 @@ export default function Portfolio() {
     playRefClick(0.75);
   };
 
+  // Safety net for the art-gated reveal (see globals.css): StippleArt
+  // normally adds .art-ready at its first visible frame; this ensures
+  // the text reveal still plays if the artwork ever fails to mount.
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      document.documentElement.classList.add("art-ready");
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, []);
+
   // Unlock Web Audio on the first pointer press so hover ticks can play.
   useEffect(() => {
     const unlock = () => ensureAudio();
@@ -753,15 +763,15 @@ export default function Portfolio() {
                         at House of 434.
                       </p>
                       <p className="reveal" style={revealDelay(1)}>
-                        Before that at GoodFin, I built an end-to-end LLM benchmarking pipeline for financial reasoning — featured live on{" "}
+                        Before that at GoodFin, I evaluated 23 LLMs on proprietary financial data — featured live on{" "}
                         <VideoTrigger label="CNBC" src="/videos/cnbc.mp4" poster="/videos/cnbc.jpg" ariaLabel="CNBC — watch the video" />.
                       </p>
                       <p className="reveal" style={revealDelay(2)}>
-                        In my free time, I&apos;m building a fully automated, end-to-end job search and application agent — private by design,
-                        with LLMs never reading your personal data.
+                        In my free time, I read and work on projects — right now that&apos;s HireMeOrElse, a recursive, multi-threaded
+                        job application agent that I believe is the fastest one out there.
                       </p>
                       <p className="reveal" style={revealDelay(3)}>
-                        Feel free to say hello if you&apos;d like to chat or work together — or read it in{" "}
+                        Feel free to say hello if you&apos;d like to chat or work together — or read this again in{" "}
                         <button
                           type="button"
                           onClick={toggleTheme}
